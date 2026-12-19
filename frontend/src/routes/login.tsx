@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Lock } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { SiteFooter, SiteHeader } from "@/components/reoship-site";
 import { api } from "@/lib/api";
@@ -67,10 +67,6 @@ function LoginPage() {
         <div className="relative z-10 w-full max-w-md">
           <div className="stitch-card rounded-xl bg-light-background text-light-on-surface border border-light-outline-variant p-6 sm:p-8 flex flex-col gap-6 shadow-xl">
             <div className="flex flex-col gap-1.5">
-              <span className="inline-flex items-center gap-1.5 font-mono text-mono-xs uppercase tracking-wider text-light-primary">
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                Approved accounts only
-              </span>
               <h1 className="font-display text-headline-md text-light-on-surface">
                 Sign in to Reoship
               </h1>

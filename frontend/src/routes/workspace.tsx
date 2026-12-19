@@ -1,23 +1,14 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import {
-  Anchor,
-  ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Bell,
   Check,
   CheckCircle2,
-  ClipboardCheck,
-  CreditCard,
-  FileCheck2,
-  PackageCheck,
+  Paperclip,
   RotateCcw,
-  Scale,
-  Search,
-  ShieldCheck,
   Ship,
-  Sparkles,
-  Truck,
 } from "lucide-react";
 
 import { SiteFooter, SiteHeader } from "@/components/reoship-site";
@@ -33,34 +24,32 @@ import {
 export const Route = createFileRoute("/workspace")({
   head: () => ({
     meta: [
-      { title: "Workspace | Reoship" },
+      { title: "Interactive Demo | Reoship" },
       {
         name: "description",
-        content:
-          "Interactive 10-stage marine procurement prototype from initial request to confirmed delivery.",
+        content: "Minimal interactive demo from Request Desk through Chain of Custody delivery.",
       },
     ],
   }),
   component: WorkspacePage,
 });
 
-const STAGES = [
-  { key: "Request", Icon: Sparkles },
-  { key: "Verify", Icon: ShieldCheck },
-  { key: "Match", Icon: Search },
-  { key: "Compare", Icon: Scale },
-  { key: "Approve", Icon: FileCheck2 },
-  { key: "Pay", Icon: CreditCard },
-  { key: "Inspect", Icon: ClipboardCheck },
-  { key: "Ship", Icon: Ship },
-  { key: "Track", Icon: Truck },
-  { key: "Delivered", Icon: PackageCheck },
-] as const;
+type PrePayStage = 0 | 1 | 2 | 3 | 4 | 5;
+type ViewMode = "flow" | "tracking";
+
+const PRE_PAY_STEPS: Array<{ id: PrePayStage; label: string; detail: string }> = [
+  { id: 0, label: "Request", detail: "describe parts & target port" },
+  { id: 1, label: "Verify", detail: "HS codes, specs & compliance" },
+  { id: 2, label: "Match", detail: "select vetted suppliers" },
+  { id: 3, label: "Compare", detail: "landed cost & window" },
+  { id: 4, label: "Approve", detail: "lock consolidated PO" },
+  { id: 5, label: "Pay", detail: "one settlement, escrow backed" },
+];
 
 const MODE_LABELS: Array<{ id: RequestSourceMode; label: string }> = [
-  { id: "plm", label: "from your PLM" },
-  { id: "bom", label: "paste or upload BOM" },
-  { id: "text", label: "just type it" },
+  { id: "plm", label: "From your PLM" },
+  { id: "bom", label: "Paste / Upload BOM" },
+  { id: "text", label: "Just type it" },
 ];
 
 const INSPECTION_CHECKS = [
@@ -70,495 +59,592 @@ const INSPECTION_CHECKS = [
   { id: "seal", label: "Tamper-evident crate seals & export packing" },
 ] as const;
 
-const TRACK_MILESTONES = [
-  { id: "origin", time: "Day 1 · 09:20", label: "Dispatched from bonded warehouse" },
-  { id: "customs", time: "Day 2 · 11:45", label: "Export & port customs pre-cleared" },
-  { id: "berth", time: "Day 3 · 14:15", label: "Arrived at port terminal gate" },
-  { id: "vessel", time: "Day 3 · 16:40", label: "Barge launch & onboard deck handoff" },
+const CUSTODY_MILESTONES = [
+  {
+    key: "inspect",
+    title: "Inspection",
+    detail: "pre-shipment QC & certificates",
+    etaOffset: "Day 1 · 08:30",
+    progress: 0.08,
+  },
+  {
+    key: "collect",
+    title: "Collection",
+    detail: "pickup slot held · bonded source",
+    etaOffset: "Day 1 · 11:15",
+    progress: 0.22,
+  },
+  {
+    key: "pack",
+    title: "Packaging & Export Clearance",
+    detail: "papers drafted · broker briefed",
+    etaOffset: "Day 1 · 16:40",
+    progress: 0.38,
+  },
+  {
+    key: "dispatch",
+    title: "Dispatch",
+    detail: "departed export terminal",
+    etaOffset: "Day 2 · 07:10",
+    progress: 0.56,
+  },
+  {
+    key: "transit",
+    title: "Transit",
+    detail: "vessel launch en route",
+    etaOffset: "Day 2 · 19:25",
+    progress: 0.74,
+  },
+  {
+    key: "arrival",
+    title: "Arrival",
+    detail: "port terminal gate cleared",
+    etaOffset: "Day 3 · 14:15",
+    progress: 0.89,
+  },
+  {
+    key: "delivered",
+    title: "Delivered",
+    detail: "signed onboard · proof of delivery filed",
+    etaOffset: "Day 3 · 16:40",
+    progress: 1,
+  },
 ] as const;
 
 const inputClass =
-  "w-full rounded-lg border border-light-outline-variant bg-light-background px-3 py-2 font-body text-body-md text-light-on-surface focus:border-dark-secondary-container focus:outline-none";
+  "w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 font-body text-body-sm text-light-on-surface focus:border-dark-secondary-container focus:bg-light-background focus:outline-none";
 
 function WorkspacePage() {
+  const [view, setView] = useState<ViewMode>("flow");
+  const [stage, setStage] = useState<PrePayStage>(0);
+  const [maxReached, setMaxReached] = useState<number>(0);
+
   const [draft, setDraft] = useState<PlanRequest>(defaultRequest);
   const [req, setReq] = useState<PlanRequest>(defaultRequest);
-  const [stage, setStage] = useState(0);
-  const [pick, setPick] = useState<number | null>(null);
+  const [attachedFile, setAttachedFile] = useState<string | null>(null);
+  const [requestSent, setRequestSent] = useState(false);
 
-  // Interactive prototype state across downstream stages
-  const [certConfirmed, setCertConfirmed] = useState(false);
+  const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
+  const [pick, setPick] = useState<number | null>(null);
   const [payMethod, setPayMethod] = useState<"escrow" | "net15">("escrow");
+
+  // Post-payment unified Chain of Custody tracking state (clearly simulated)
+  const [milestoneIdx, setMilestoneIdx] = useState(0);
+  const [autoTrack, setAutoTrack] = useState(true);
+  const [toastText, setToastText] = useState("");
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({
     qty: true,
     spec: true,
-    cert: false,
-    seal: false,
+    cert: true,
+    seal: true,
   });
-  const [trackIndex, setTrackIndex] = useState(2);
-  const [completedStages, setCompletedStages] = useState<number[]>([]);
 
   const plan = useMemo(() => buildPlan(req), [req]);
+
+  // Ensure default matched selection includes all ranked quotes on first render
+  const effectiveSelectedIds =
+    selectedSupplierIds.length > 0 ? selectedSupplierIds : plan.quotes.map((item) => item.id);
+  const compareQuotes = plan.quotes.filter((item) => effectiveSelectedIds.includes(item.id));
   const chosenIndex = pick ?? plan.recommended;
-  const q = plan.quotes[chosenIndex]!;
+  const q = plan.quotes[chosenIndex] ?? plan.quotes[plan.recommended]!;
   const rec = plan.quotes[plan.recommended]!;
   const lowest = plan.quotes[plan.lowestCostIndex]!;
   const n = plan.items.length;
-  const units = plan.items.reduce((sum, item) => sum + item.qty, 0);
-  const maxReached = Math.max(stage, ...completedStages, 0);
-  const allInspected = INSPECTION_CHECKS.every((c) => checkedItems[c.id]);
+
+  useEffect(() => {
+    if (view !== "tracking" || !autoTrack) return;
+    if (milestoneIdx >= CUSTODY_MILESTONES.length - 1) return;
+
+    const timer = window.setTimeout(() => {
+      setMilestoneIdx((prev) => {
+        const next = Math.min(prev + 1, CUSTODY_MILESTONES.length - 1);
+        const m = CUSTODY_MILESTONES[next];
+        if (m) {
+          setToastText(`${m.title}: ${m.detail}`);
+        }
+        return next;
+      });
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [view, autoTrack, milestoneIdx]);
 
   function applyPreset(mode: RequestSourceMode) {
     const preset = REQUEST_PRESETS[mode];
     setDraft(preset);
     setReq(preset);
     setPick(null);
+    setRequestSent(false);
   }
 
-  function syncDraftToPlan() {
+  function handleFileAttach(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setAttachedFile(file.name);
+    setDraft((prev) => ({ ...prev, sourceMode: "bom" }));
+  }
+
+  function goToStage(next: PrePayStage) {
+    setStage(next);
+    setMaxReached((prev) => Math.max(prev, next));
+  }
+
+  function handleRequestSubmit(event: FormEvent) {
+    event.preventDefault();
     setReq(draft);
     setPick(null);
+    setRequestSent(true);
+    setMaxReached((prev) => Math.max(prev, 1));
   }
 
-  function advanceStage(fromStage: number) {
-    if (fromStage === 0) {
-      setReq(draft);
-    }
-    setCompletedStages((prev) => (prev.includes(fromStage) ? prev : [...prev, fromStage]));
-    setStage(Math.min(fromStage + 1, STAGES.length - 1));
+  function toggleSupplier(id: string) {
+    setSelectedSupplierIds((prev) => {
+      const base = prev.length > 0 ? prev : plan.quotes.map((item) => item.id);
+      if (base.includes(id)) {
+        return base.length > 1 ? base.filter((x) => x !== id) : base;
+      }
+      return [...base, id];
+    });
   }
 
-  function resetPrototype() {
+  function handlePaymentApprove() {
+    setView("tracking");
+    setMilestoneIdx(0);
+    setAutoTrack(true);
+    setToastText(`Inspection: ${CUSTODY_MILESTONES[0].detail}`);
+  }
+
+  function resetAll() {
+    setView("flow");
+    setStage(0);
+    setMaxReached(0);
     setDraft(defaultRequest);
     setReq(defaultRequest);
-    setStage(0);
+    setAttachedFile(null);
+    setRequestSent(false);
+    setSelectedSupplierIds([]);
     setPick(null);
-    setCertConfirmed(false);
     setPayMethod("escrow");
-    setCheckedItems({ qty: true, spec: true, cert: false, seal: false });
-    setTrackIndex(2);
-    setCompletedStages([]);
+    setMilestoneIdx(0);
+    setAutoTrack(true);
+    setToastText("");
+    setCheckedItems({ qty: true, spec: true, cert: true, seal: true });
   }
 
-  const stageMeta = [
-    {
-      title: "Request",
-      subtitle: `${n} line items (${units} units) for ${req.vessel}, delivering to ${req.port} by ${req.delivery}.`,
-      aiTitle: "Intake parsed from buyer brief",
-      aiText: `Detected ${n} marine procurement lines (${units} total units). I'll validate HS codes, cold-chain/safety certifications, and port cutoffs next.`,
-      suggestions: [
-        {
-          label: "Submit & run verification",
-          primary: true,
-          onClick: () => advanceStage(0),
-        },
-        {
-          label: "Load cold-chain BOM sample",
-          primary: false,
-          onClick: () => applyPreset("bom"),
-        },
-      ],
-    },
-    {
-      title: "Verify",
-      subtitle:
-        "Each line is checked against technical specs, marine certifications, and port rules.",
-      aiTitle: "1 compliance check recommended",
-      aiText: certConfirmed
-        ? `All ${n} lines verified with EN 361 / ISO specs locked. Ready to match vetted suppliers serving ${req.port}.`
-        : `All ${n} lines map to standard marine SKUs. Suggestion: confirm EN 361 fall-arrest certification for safety harnesses before RFQ dispatch.`,
-      suggestions: [
-        ...(!certConfirmed
-          ? [
-              {
-                label: "Confirm EN 361 & verify all",
-                primary: true,
-                onClick: () => {
-                  setCertConfirmed(true);
-                  advanceStage(1);
-                },
-              },
-            ]
-          : []),
-        {
-          label: certConfirmed ? "Continue to supplier match" : "Accept verification",
-          primary: certConfirmed,
-          onClick: () => advanceStage(1),
-        },
-      ],
-    },
-    {
-      title: "Match",
-      subtitle: `Matched ${plan.quotes.length} vetted maritime suppliers able to fulfill all ${n} lines for ${req.port}.`,
-      aiTitle: `${rec.name} ranked #1 fit`,
-      aiText: `${rec.name} holds bonded stock in ${rec.city} with ${rec.rel}% on-time reliability and a ${rec.lead}-day lead time—cutting port delay risk.`,
-      suggestions: [
-        {
-          label: "Request & normalize quotes",
-          primary: true,
-          onClick: () => advanceStage(2),
-        },
-      ],
-    },
-    {
-      title: "Compare",
-      subtitle:
-        "Compare true landed cost (goods, freight, port handling & duties). Click any row to select.",
-      aiTitle: `Recommend ${rec.name} (${money(rec.total)} landed)`,
-      aiText: `${rec.name} delivers on time in ${rec.lead} days with ${rec.rel}% reliability. ${lowest.id !== rec.id ? `${lowest.name} is ${money(rec.total - lowest.total)} cheaper on goods but misses or crowds the ${plan.days}-day berth cutoff.` : "It is also the lowest landed total."}`,
-      suggestions: [
-        {
-          label: `Approve AI pick (${rec.name})`,
-          primary: true,
-          onClick: () => {
-            setPick(plan.recommended);
-            advanceStage(3);
-          },
-        },
-        ...(lowest.id !== rec.id
-          ? [
-              {
-                label: `Switch to lowest (${money(lowest.total)})`,
-                primary: false,
-                onClick: () => setPick(plan.lowestCostIndex),
-              },
-            ]
-          : []),
-      ],
-    },
-    {
-      title: "Approve",
-      subtitle: `Single consolidated PO summary for ${q.name} delivering to ${req.vessel}.`,
-      aiTitle: `Buffer check: ${Math.max(0, plan.days - q.lead - 1)} days before ETA`,
-      aiText: `Approving now locks the ${money(q.total)} landed quote and reserves barge slot allocation at ${req.port}.`,
-      suggestions: [
-        {
-          label: `Approve PO (${money(q.total)})`,
-          primary: true,
-          onClick: () => advanceStage(4),
-        },
-      ],
-    },
-    {
-      title: "Pay",
-      subtitle: `One consolidated payment of ${money(q.total)} settles supplier, ocean/port freight, and customs.`,
-      aiTitle: "Escrow protection recommended",
-      aiText:
-        payMethod === "escrow"
-          ? `Reoship Escrow holds ${money(q.total)} and auto-releases to ${q.name}, carrier, and customs broker only after inspection passes.`
-          : `Net-15 fleet credit terms selected; funds settle post-delivery reconciliation.`,
-      suggestions: [
-        {
-          label: payMethod === "escrow" ? "Pay into Reoship Escrow" : "Confirm Net-15 settlement",
-          primary: true,
-          onClick: () => advanceStage(5),
-        },
-        {
-          label: payMethod === "escrow" ? "Switch to Net-15 terms" : "Use Reoship Escrow",
-          primary: false,
-          onClick: () => setPayMethod((m) => (m === "escrow" ? "net15" : "escrow")),
-        },
-      ],
-    },
-    {
-      title: "Inspect",
-      subtitle: `Pre-shipment inspection at ${q.name} (${q.city}) before export seal & dispatch.`,
-      aiTitle: allInspected ? "All 4 QC gates passed" : "2 inspection gates pending sign-off",
-      aiText: allInspected
-        ? "Quantity, OEM labels, certificates, and crate seals are verified. Ready for port dispatch."
-        : "Suggestion: verify certificates and lock tamper-evident crate seals so customs pre-clearance clears without hold.",
-      suggestions: [
-        ...(!allInspected
-          ? [
-              {
-                label: "Verify all & lock crate seals",
-                primary: true,
-                onClick: () => {
-                  setCheckedItems({ qty: true, spec: true, cert: true, seal: true });
-                  advanceStage(6);
-                },
-              },
-            ]
-          : []),
-        {
-          label: allInspected ? "Dispatch shipment" : "Approve current checks",
-          primary: allInspected,
-          onClick: () => advanceStage(6),
-        },
-      ],
-    },
-    {
-      title: "Ship",
-      subtitle: `${units} units dispatched from ${q.city} bound for ${req.port} (${req.vessel}).`,
-      aiTitle: "Customs pre-filed ahead of vessel ETA",
-      aiText: `HS codes (${plan.items.map((i) => i.hsCode).join(", ")}) and digital bill of lading are pre-cleared at ${req.port} terminal gate.`,
-      suggestions: [
-        {
-          label: "Activate live vessel tracking",
-          primary: true,
-          onClick: () => advanceStage(7),
-        },
-      ],
-    },
-    {
-      title: "Track",
-      subtitle: `Live corridor telemetry for ${req.vessel} arriving at ${req.port} (${req.eta}).`,
-      aiTitle:
-        trackIndex >= TRACK_MILESTONES.length - 1
-          ? "Vessel handoff complete"
-          : "On schedule · No berth delays",
-      aiText: `Customs released at ${req.port}. ${trackIndex < TRACK_MILESTONES.length - 1 ? "Next step: confirm barge transfer and Chief Officer dock signature." : "Ready to finalize Proof of Delivery."}`,
-      suggestions: [
-        ...(trackIndex < TRACK_MILESTONES.length - 1
-          ? [
-              {
-                label: "Simulate next transit milestone",
-                primary: false,
-                onClick: () => setTrackIndex((i) => Math.min(i + 1, TRACK_MILESTONES.length - 1)),
-              },
-            ]
-          : []),
-        {
-          label: "Confirm vessel delivery",
-          primary: true,
-          onClick: () => {
-            setTrackIndex(TRACK_MILESTONES.length - 1);
-            advanceStage(8);
-          },
-        },
-      ],
-    },
-    {
-      title: "Delivered",
-      subtitle: `Confirmed onboard delivery to ${req.vessel} at ${req.port}. Three-way match filed.`,
-      aiTitle: "Procurement cycle automated end-to-end",
-      aiText: `Order completed at ${money(q.total)} with ${q.name}. Escrow released, inventory synced, and all ${n} line items reconciled with zero manual chases.`,
-      suggestions: [
-        {
-          label: "Start a new request",
-          primary: true,
-          onClick: resetPrototype,
-        },
-      ],
-    },
-  ];
-
-  const current = stageMeta[stage]!;
-  const progressPct = Math.round(((stage + 1) / STAGES.length) * 100);
+  const activeMilestone = CUSTODY_MILESTONES[milestoneIdx] ?? CUSTODY_MILESTONES[0];
+  const shipPercent = activeMilestone.progress * 100;
+  const allChecksPassed = INSPECTION_CHECKS.every((c) => checkedItems[c.id]);
 
   return (
-    <div className="min-h-screen flex flex-col stitch-scope bg-light-surface-container-low text-light-on-surface">
+    <div className="min-h-screen flex flex-col stitch-scope text-light-on-surface">
       <SiteHeader />
 
       <main className="flex-1">
-        {/* Top Workspace Banner */}
-        <section className="border-b border-light-outline-variant bg-light-background">
-          <div className="max-w-7xl mx-auto px-4 sm:px-page-margin py-6 sm:py-8 flex flex-col gap-5">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        {view === "tracking" ? (
+          /* ================= UNIFIED POST-PAYMENT CHAIN OF CUSTODY ================= */
+          <section className="max-w-7xl mx-auto px-4 sm:px-page-margin py-8 sm:py-10 flex flex-col gap-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-col gap-1">
-                <span className="inline-flex items-center gap-2 font-mono text-mono-xs uppercase tracking-wider text-light-primary">
-                  <span className="w-2 h-2 rounded-full bg-light-primary" aria-hidden="true" />
-                  Interactive demo · Simulated data
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-3 py-0.5 font-mono text-mono-xs text-success">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+                    your date · locked
+                  </span>
+                  <span className="rounded-full border border-light-outline-variant bg-light-surface-container-low px-3 py-0.5 font-mono text-mono-xs text-light-on-surface-variant">
+                    Simulated demo tracking
+                  </span>
+                </div>
                 <h1 className="font-display text-headline-lg-mobile md:text-headline-lg text-light-on-surface">
-                  10-stage marine procurement
+                  {q.city} → {req.port}
                 </h1>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  {q.name} · {req.vessel} · Target arrival {req.delivery}
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-3.5 py-1.5 font-mono text-mono-xs text-light-on-surface">
-                  <Anchor className="w-3.5 h-3.5 text-light-primary" aria-hidden="true" />
-                  {req.vessel} · {req.port}
-                </span>
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={resetPrototype}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-background px-3 py-1.5 font-mono text-mono-xs text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+                  onClick={() => setAutoTrack((a) => !a)}
+                  className="rounded-full border border-light-outline-variant bg-light-background px-4 py-2 font-mono text-mono-xs text-light-primary hover:bg-light-surface-container-low cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                  Reset
+                  {autoTrack ? "Pause demo" : "Resume demo"}
                 </button>
-                <Link
-                  to="/login"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-background px-3 py-1.5 font-mono text-mono-xs text-light-primary hover:bg-light-surface-container"
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-background px-4 py-2 font-mono text-mono-xs text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
                 >
-                  Product login
-                </Link>
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  New request
+                </button>
               </div>
             </div>
 
-            {/* 10-Stage Interactive Stepper */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between font-mono text-mono-xs text-light-on-surface-variant">
-                <span>
-                  Stage {stage + 1} of {STAGES.length} · {current.title}
-                </span>
-                <span className="tabular-nums">{progressPct}% complete</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
-                <div
-                  className="h-full bg-dark-secondary-container transition-all duration-surface-enter ease-surface-enter"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-
-              <ol
-                className="flex items-center gap-2 overflow-x-auto pt-1 pb-1"
-                aria-label="10 procurement workflow stages"
+            {toastText ? (
+              <div
+                role="status"
+                className="inline-flex items-center gap-2 self-start rounded-full border border-dark-secondary-container/30 bg-light-background px-4 py-2 font-body text-body-sm text-light-on-surface shadow-sm"
               >
-                {STAGES.map(({ key, Icon }, index) => {
-                  const isActive = index === stage;
-                  const isDone = completedStages.includes(index) || index < stage;
-                  return (
-                    <li key={key} className="shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setStage(index)}
-                        aria-current={isActive ? "step" : undefined}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-mono-xs transition-all duration-state-change ease-state-change cursor-pointer whitespace-nowrap ${
-                          isActive
-                            ? "border-light-inverse-surface bg-light-inverse-surface text-light-inverse-on-surface shadow-sm"
-                            : isDone
-                              ? "border-success/40 bg-success/10 text-light-on-surface hover:bg-success/15"
-                              : "border-light-outline-variant bg-light-background text-light-on-surface-variant hover:border-light-primary"
+                <Bell className="w-4 h-4 text-dark-secondary-container shrink-0" aria-hidden="true" />
+                <span>{toastText}</span>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left: Interactive Route Map + Inspection Status */}
+              <div className="lg:col-span-7 flex flex-col gap-5">
+                <div className="rounded-2xl border border-light-outline-variant bg-light-background p-6 sm:p-8 shadow-sm flex flex-col gap-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                      Inspect → Ship → Track → Delivered
+                    </span>
+                    <span className="font-mono text-mono-xs font-semibold text-light-primary">
+                      {activeMilestone.title} · {Math.round(shipPercent)}%
+                    </span>
+                  </div>
+
+                  <div className="relative rounded-xl border border-light-outline-variant bg-light-surface-container-low/60 px-4 py-8 overflow-hidden">
+                    <svg
+                      viewBox="0 0 800 180"
+                      className="w-full h-auto block"
+                      role="img"
+                      aria-label={`Shipment route from ${q.city} to ${req.port}`}
+                    >
+                      <defs>
+                        <linearGradient id="custody-route-grad" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
+                          <stop offset="0%" stopColor="var(--ocean)" />
+                          <stop offset="100%" stopColor="var(--aqua)" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Subtle nautical latitude curves */}
+                      <path d="M0 45 Q200 25 400 45 T800 45" stroke="rgba(18,96,166,0.08)" strokeWidth="1" fill="none" />
+                      <path d="M0 95 Q200 115 400 95 T800 95" stroke="rgba(42,168,194,0.09)" strokeWidth="1" fill="none" />
+                      <path d="M0 145 Q200 125 400 145 T800 145" stroke="rgba(18,96,166,0.07)" strokeWidth="1" fill="none" />
+
+                      {/* Base dashed route */}
+                      <path
+                        d="M 60 110 C 210 38, 360 142, 520 82 C 620 44, 680 96, 740 76"
+                        stroke="rgba(15,31,51,0.16)"
+                        strokeWidth="3"
+                        strokeDasharray="6 6"
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+
+                      {/* Animated gradient route progress */}
+                      <path
+                        d="M 60 110 C 210 38, 360 142, 520 82 C 620 44, 680 96, 740 76"
+                        stroke="url(#custody-route-grad)"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        fill="none"
+                        pathLength={100}
+                        strokeDasharray="100"
+                        strokeDashoffset={100 - shipPercent}
+                        style={{ transition: "stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                      />
+
+                      {/* Origin port node */}
+                      <circle cx="60" cy="110" r="8" fill="#ffffff" stroke="var(--ocean)" strokeWidth="3" />
+                      <text x="60" y="140" textAnchor="middle" className="fill-light-on-surface font-mono" fontSize="13">
+                        {q.city}
+                      </text>
+
+                      {/* Destination port node */}
+                      <circle cx="740" cy="76" r="8" fill="#ffffff" stroke="var(--aqua)" strokeWidth="3" />
+                      <text x="740" y="106" textAnchor="middle" className="fill-light-on-surface font-mono" fontSize="13">
+                        {req.port}
+                      </text>
+                    </svg>
+
+                    {/* Animated ship marker */}
+                    <div
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container shadow-lg border-2 border-light-background"
+                      style={{
+                        left: `${8 + activeMilestone.progress * 84}%`,
+                        transition: "left 650ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      }}
+                    >
+                      <Ship className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                  </div>
+
+                  {/* Integrated Pre-shipment Inspection Checklist */}
+                  <div className="pt-2 flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-headline-sm text-light-on-surface">
+                        Inspection &amp; quality gates
+                      </h2>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-mono-xs ${
+                          allChecksPassed
+                            ? "bg-success/10 text-success"
+                            : "bg-warning/10 text-warning"
                         }`}
                       >
-                        {isDone && !isActive ? (
-                          <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-                        ) : (
-                          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                        <span>
-                          {String(index + 1).padStart(2, "0")} {key}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          </div>
-        </section>
+                        {allChecksPassed ? "All 4 passed" : "Pending review"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {INSPECTION_CHECKS.map((item) => {
+                        const checked = Boolean(checkedItems[item.id]);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() =>
+                              setCheckedItems((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                            }
+                            className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-left font-body text-body-sm transition-colors cursor-pointer ${
+                              checked
+                                ? "border-success/40 bg-success/5 text-light-on-surface"
+                                : "border-light-outline-variant bg-light-background text-light-on-surface-variant"
+                            }`}
+                          >
+                            <CheckCircle2
+                              className={`w-4 h-4 shrink-0 ${checked ? "text-success" : "text-light-outline"}`}
+                              aria-hidden="true"
+                            />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-        {/* Primary Centered Stage Workspace */}
-        <section className="max-w-4xl mx-auto px-4 sm:px-page-margin py-8">
-          <div className="flex flex-col gap-5">
-            <div className="stitch-card rounded-xl border border-light-outline-variant bg-light-background overflow-hidden">
-              <div className="bg-light-surface-container-low border-b border-light-outline-variant px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-light-inverse-surface text-light-inverse-on-surface font-mono text-mono-xs">
-                    {String(stage + 1).padStart(2, "0")}
-                  </span>
-                  <h2 className="font-display text-headline-md text-light-on-surface">
-                    {current.title}
-                  </h2>
+                  {milestoneIdx === CUSTODY_MILESTONES.length - 1 ? (
+                    <div className="rounded-xl border border-success/40 bg-success/10 px-4 py-3.5 flex items-center justify-between gap-3">
+                      <div>
+                        <strong className="font-label text-label-lg text-light-on-surface block">
+                          Proof of delivery recorded
+                        </strong>
+                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                          Signed onboard {req.vessel} · {n} of {n} lines verified (simulated)
+                        </span>
+                      </div>
+                      <Check className="w-5 h-5 text-success shrink-0" aria-hidden="true" />
+                    </div>
+                  ) : null}
                 </div>
-                <span className="rounded-full border border-light-outline-variant bg-light-background px-3 py-1 font-mono text-mono-xs text-light-primary">
-                  {stage === 0 ? "Order Desk · Draft" : stage === 9 ? "Completed" : "Active"}
-                </span>
               </div>
 
-              <div className="p-5 sm:p-6 flex flex-col gap-5">
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  {current.subtitle}
-                </p>
+              {/* Right: Vertical ONE CHAIN OF CUSTODY Timeline (Image 2 inspired) */}
+              <aside className="lg:col-span-5 rounded-2xl border border-light-outline-variant bg-light-background p-6 sm:p-7 shadow-sm flex flex-col gap-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                    ONE CHAIN OF CUSTODY
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 px-2.5 py-0.5 font-mono text-mono-xs text-success">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+                    {milestoneIdx === CUSTODY_MILESTONES.length - 1 ? "delivered" : "in transit"}
+                  </span>
+                </div>
 
-                {/* STAGE 1: REQUEST (Order Desk) */}
+                <ol className="relative flex flex-col gap-5 pl-6">
+                  <span
+                    className="absolute left-[7px] top-2 bottom-2 w-px bg-light-outline-variant"
+                    aria-hidden="true"
+                  />
+                  {CUSTODY_MILESTONES.map((m, idx) => {
+                    const isDone = idx < milestoneIdx;
+                    const isCurrent = idx === milestoneIdx;
+                    return (
+                      <li key={m.key} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMilestoneIdx(idx);
+                            setAutoTrack(false);
+                            setToastText(`${m.title}: ${m.detail}`);
+                          }}
+                          className="w-full flex items-start justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <span
+                            className={`absolute -left-6 top-1.5 h-3.5 w-3.5 rounded-full border-2 transition-colors ${
+                              isCurrent
+                                ? "border-dark-secondary-container bg-dark-secondary-container ring-4 ring-dark-secondary-container/20"
+                                : isDone
+                                  ? "border-success bg-success"
+                                  : "border-light-outline bg-light-background"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div className="flex flex-col gap-0.5">
+                            <span
+                              className={`font-label text-label-lg ${
+                                isCurrent || isDone
+                                  ? "text-light-on-surface"
+                                  : "text-light-on-surface-variant"
+                              }`}
+                            >
+                              {m.title}
+                            </span>
+                            <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                              {m.detail}
+                            </span>
+                          </div>
+                          <span className="font-mono text-mono-xs text-light-on-surface-variant whitespace-nowrap">
+                            {m.etaOffset}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+
+                <div className="pt-4 border-t border-light-outline-variant font-mono text-mono-xs text-light-on-surface-variant">
+                  no handoffs you have to manage
+                </div>
+              </aside>
+            </div>
+          </section>
+        ) : (
+          /* ================= PRE-PAYMENT WORKFLOW (REQUEST -> PAY) ================= */
+          <section className="max-w-7xl mx-auto px-4 sm:px-page-margin py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Wide Main Stage Area (Blue annotation) */}
+            <div className="lg:col-span-8">
+              <div className="rounded-2xl border border-light-outline-variant bg-light-background shadow-sm overflow-hidden">
+                {/* Stage 0: Waybill-inspired Conversational Order Desk */}
                 {stage === 0 && (
-                  <form
-                    className="flex flex-col gap-4"
-                    onSubmit={(e: FormEvent) => {
-                      e.preventDefault();
-                      advanceStage(0);
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      {MODE_LABELS.map((mode) => (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          onClick={() => applyPreset(mode.id)}
-                          className={`rounded-full border px-3.5 py-1.5 font-mono text-mono-xs transition-colors duration-state-change ease-state-change cursor-pointer ${
-                            draft.sourceMode === mode.id
-                              ? "border-light-primary bg-light-surface-container text-light-primary font-semibold"
-                              : "border-light-outline-variant bg-light-background text-light-on-surface-variant hover:border-light-primary"
-                          }`}
-                        >
-                          {mode.label}
-                        </button>
-                      ))}
+                  <form onSubmit={handleRequestSubmit} className="flex flex-col">
+                    <div className="flex items-center justify-between border-b border-light-outline-variant px-6 py-4">
+                      <span className="inline-flex items-center gap-2 font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                        <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                        REOSHIP · ORDER DESK
+                      </span>
+                      <span className="font-mono text-mono-xs font-semibold text-success">
+                        {requestSent ? "Sent" : "Draft"}
+                      </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-md text-light-on-surface">
-                          Vessel
-                        </span>
-                        <input
-                          className={inputClass}
-                          value={draft.vessel}
-                          onChange={(e) => setDraft({ ...draft, vessel: e.target.value })}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-md text-light-on-surface">
-                          Destination port
-                        </span>
-                        <input
-                          className={inputClass}
-                          value={draft.port}
-                          onChange={(e) => setDraft({ ...draft, port: e.target.value })}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-md text-light-on-surface">
-                          Vessel ETA
-                        </span>
-                        <input
-                          type="date"
-                          className={inputClass}
-                          value={draft.eta}
-                          onChange={(e) => setDraft({ ...draft, eta: e.target.value })}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-md text-light-on-surface">
-                          Required delivery
-                        </span>
-                        <input
-                          type="date"
-                          className={inputClass}
-                          value={draft.delivery}
-                          onChange={(e) => setDraft({ ...draft, delivery: e.target.value })}
-                        />
-                      </label>
-                    </div>
+                    <div className="p-6 sm:p-8 flex flex-col gap-6">
+                      <p className="text-center font-mono text-mono-xs text-light-on-surface-variant">
+                        Your team · new request
+                      </p>
 
-                    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3.5 flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-mono-xs uppercase tracking-wider text-light-primary">
-                          Supply manifest (one line per SKU)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={syncDraftToPlan}
-                          className="font-mono text-mono-xs text-light-primary underline underline-offset-4 hover:opacity-80 cursor-pointer"
-                        >
-                          Preview quote math
-                        </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {MODE_LABELS.map((mode) => (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => applyPreset(mode.id)}
+                            className={`rounded-full border px-4 py-1.5 font-mono text-mono-xs transition-colors cursor-pointer ${
+                              draft.sourceMode === mode.id
+                                ? "border-dark-secondary-container bg-dark-secondary-container/10 text-light-primary font-semibold"
+                                : "border-light-outline-variant bg-light-background text-light-on-surface-variant hover:border-light-primary"
+                            }`}
+                          >
+                            {mode.label}
+                          </button>
+                        ))}
                       </div>
-                      <div className="flex items-end gap-3">
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <label className="flex flex-col gap-1">
+                          <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                            Vessel
+                          </span>
+                          <input
+                            className={inputClass}
+                            value={draft.vessel}
+                            onChange={(e) => setDraft({ ...draft, vessel: e.target.value })}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                            Destination port
+                          </span>
+                          <input
+                            className={inputClass}
+                            value={draft.port}
+                            onChange={(e) => setDraft({ ...draft, port: e.target.value })}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                            Vessel ETA
+                          </span>
+                          <input
+                            type="date"
+                            className={inputClass}
+                            value={draft.eta}
+                            onChange={(e) => setDraft({ ...draft, eta: e.target.value })}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                            Required delivery
+                          </span>
+                          <input
+                            type="date"
+                            className={inputClass}
+                            value={draft.delivery}
+                            onChange={(e) => setDraft({ ...draft, delivery: e.target.value })}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Conversational Thread Bubble */}
+                      {requestSent ? (
+                        <div className="flex flex-col gap-3">
+                          <div className="ml-auto max-w-md rounded-2xl rounded-tr-sm border border-dark-secondary-container/25 bg-dark-secondary-container/10 px-4 py-3 flex flex-col gap-2">
+                            <p className="font-body text-body-sm text-light-on-surface whitespace-pre-line">
+                              {req.items}
+                            </p>
+                            {attachedFile ? (
+                              <span className="inline-flex items-center gap-1.5 self-start rounded-md border border-light-outline-variant bg-light-background px-2.5 py-1 font-mono text-mono-xs text-light-on-surface-variant">
+                                <Paperclip className="w-3 h-3" aria-hidden="true" />
+                                {attachedFile}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mr-auto flex flex-col gap-1">
+                            <div className="rounded-2xl rounded-tl-sm border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 font-body text-body-sm text-light-on-surface">
+                              Received. Sourcing starts now.
+                            </div>
+                            <span className="font-mono text-mono-xs text-light-on-surface-variant pl-1">
+                              reoship · just now
+                            </span>
+                          </div>
+                          <div className="pt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => goToStage(1)}
+                              className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-6 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                            >
+                              <span>Continue to Verify</span>
+                              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* Composer Box */}
+                      <div className="flex items-end gap-2.5 rounded-2xl border border-light-outline-variant bg-light-background p-3 shadow-xs">
+                        <label
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary hover:border-light-primary cursor-pointer"
+                          title="Attach BOM file"
+                        >
+                          <Paperclip className="w-4 h-4" aria-hidden="true" />
+                          <input
+                            type="file"
+                            accept=".csv,.xlsx,.pdf,.txt"
+                            className="sr-only"
+                            onChange={handleFileAttach}
+                          />
+                        </label>
                         <textarea
                           rows={3}
                           value={draft.items}
                           onChange={(e) => setDraft({ ...draft, items: e.target.value })}
-                          className="w-full resize-none bg-transparent font-body text-body-md text-light-on-surface focus:outline-none"
-                          aria-label="Marine supply items"
+                          placeholder="Here's the part, the quantity, and the date it has to land."
+                          className="flex-1 resize-none bg-transparent py-1.5 font-body text-body-md text-light-on-surface focus:outline-none"
                         />
                         <button
                           type="submit"
-                          aria-label="Submit request to workflow"
-                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container hover:opacity-90 transition-opacity cursor-pointer"
+                          aria-label="Send request"
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
                         >
                           <ArrowUp className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -567,50 +653,193 @@ function WorkspacePage() {
                   </form>
                 )}
 
-                {/* STAGE 2: VERIFY */}
+                {/* Stage 1: Verify */}
                 {stage === 1 && (
-                  <div className="flex flex-col gap-3">
-                    <div className="overflow-x-auto rounded-lg border border-light-outline-variant">
-                      <table className="w-full text-left font-body text-body-sm">
-                        <thead className="bg-light-surface-container-low font-mono text-mono-xs uppercase text-light-on-surface-variant border-b border-light-outline-variant">
-                          <tr>
-                            <th className="py-2.5 px-3">Item</th>
-                            <th className="py-2.5 px-3">Qty</th>
-                            <th className="py-2.5 px-3">HS Code</th>
-                            <th className="py-2.5 px-3">Compliance</th>
-                            <th className="py-2.5 px-3">Status</th>
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      Each line is checked against technical specs, marine certifications, and port
+                      rules.
+                    </p>
+                    <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-light-surface-container-low font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                            <th className="px-4 py-3">Item</th>
+                            <th className="px-4 py-3">Qty</th>
+                            <th className="px-4 py-3">HS Code</th>
+                            <th className="px-4 py-3">Compliance</th>
+                            <th className="px-4 py-3">Status</th>
                           </tr>
                         </thead>
-                        <tbody>
-                          {plan.items.map((item) => {
-                            const needsAction =
-                              !certConfirmed && item.name.toLowerCase().includes("harness");
+                        <tbody className="divide-y divide-light-outline-variant font-body text-body-sm">
+                          {plan.items.map((item, idx) => (
+                            <tr key={`${item.name}-${idx}`}>
+                              <td className="px-4 py-3 font-medium text-light-on-surface">
+                                {item.name}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-mono-xs">
+                                {item.qty} {item.unit}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-mono-xs">{item.hsCode}</td>
+                              <td className="px-4 py-3">{item.cert}</td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 font-mono text-mono-xs ${
+                                    idx === 1
+                                      ? "bg-warning/15 text-warning"
+                                      : "bg-success/10 text-success"
+                                  }`}
+                                >
+                                  {idx === 1 ? "Confirm EN 361" : "Verified"}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => goToStage(2)}
+                        className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-7 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                      >
+                        <span>Confirm</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stage 2: Match (Multi-select suppliers) */}
+                {stage === 2 && (
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-body text-body-md text-light-on-surface-variant">
+                        Select one or more vetted suppliers to compare quotes for {req.port}.
+                      </p>
+                      <span className="font-mono text-mono-xs text-light-primary">
+                        {effectiveSelectedIds.length} selected
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {plan.quotes.map((supplier) => {
+                        const isSelected = effectiveSelectedIds.includes(supplier.id);
+                        return (
+                          <button
+                            key={supplier.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleSupplier(supplier.id)}
+                            className={`rounded-xl border p-5 text-left flex flex-col gap-2.5 transition-all cursor-pointer ${
+                              isSelected
+                                ? "border-dark-secondary-container bg-dark-secondary-container/6 ring-1 ring-dark-secondary-container/30"
+                                : "border-light-outline-variant bg-light-background hover:border-light-primary"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <strong className="font-display text-body-lg font-semibold text-light-on-surface">
+                                {supplier.name}
+                              </strong>
+                              <span
+                                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                                  isSelected
+                                    ? "border-dark-secondary-container bg-dark-secondary-container text-dark-on-secondary-container"
+                                    : "border-light-outline-variant bg-light-background"
+                                }`}
+                              >
+                                {isSelected ? <Check className="w-3 h-3" /> : null}
+                              </span>
+                            </div>
+                            <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                              {supplier.city} · {supplier.lead}d lead · {supplier.rel}% on-time
+                            </span>
+                            <p className="font-body text-body-sm text-light-on-surface-variant">
+                              {supplier.note}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => goToStage(3)}
+                        className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-7 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                      >
+                        <span>Continue</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stage 3: Compare */}
+                {stage === 3 && (
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      Compare landed cost (goods, freight, port handling &amp; duties). Select a
+                      supplier to approve.
+                    </p>
+                    <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-light-surface-container-low font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                            <th className="px-4 py-3">Supplier</th>
+                            <th className="px-4 py-3">Goods</th>
+                            <th className="px-4 py-3">Freight &amp; Duties</th>
+                            <th className="px-4 py-3">Landed Total</th>
+                            <th className="px-4 py-3">Window</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-light-outline-variant font-body text-body-sm">
+                          {compareQuotes.map((supplier) => {
+                            const fullIndex = plan.quotes.findIndex((x) => x.id === supplier.id);
+                            const active = fullIndex === chosenIndex;
                             return (
                               <tr
-                                key={item.name}
-                                className="border-b last:border-0 border-light-outline-variant"
+                                key={supplier.id}
+                                onClick={() => setPick(fullIndex)}
+                                className={`cursor-pointer transition-colors ${
+                                  active ? "bg-dark-secondary-container/8" : "hover:bg-light-surface-container-low/60"
+                                }`}
                               >
-                                <td className="py-2.5 px-3 font-medium text-light-on-surface">
-                                  {item.name}
+                                <td className="px-4 py-3 font-medium text-light-on-surface">
+                                  <span className="inline-flex items-center gap-2.5">
+                                    <span
+                                      className={`h-3.5 w-3.5 rounded-full border ${
+                                        active
+                                          ? "border-dark-secondary-container bg-dark-secondary-container"
+                                          : "border-light-outline"
+                                      }`}
+                                    />
+                                    {supplier.name}
+                                    {supplier.id === rec.id ? (
+                                      <span className="rounded-full bg-light-inverse-surface px-2 py-0.5 font-mono text-mono-xs text-light-inverse-on-surface">
+                                        Best fit
+                                      </span>
+                                    ) : null}
+                                  </span>
                                 </td>
-                                <td className="py-2.5 px-3 font-mono text-mono-xs tabular-nums whitespace-nowrap">
-                                  {item.qty} {item.unit}
+                                <td className="px-4 py-3 font-mono text-mono-xs tabular-nums">
+                                  {money(supplier.goods)}
                                 </td>
-                                <td className="py-2.5 px-3 font-mono text-mono-xs tabular-nums">
-                                  {item.hsCode}
+                                <td className="px-4 py-3 font-mono text-mono-xs tabular-nums">
+                                  {money(supplier.freight + supplier.duties)}
                                 </td>
-                                <td className="py-2.5 px-3 text-light-on-surface-variant">
-                                  {item.cert}
+                                <td className="px-4 py-3 font-mono text-mono-sm font-semibold tabular-nums">
+                                  {money(supplier.total)}
                                 </td>
-                                <td className="py-2.5 px-3">
+                                <td className="px-4 py-3">
                                   <span
-                                    className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-mono-xs whitespace-nowrap ${
-                                      needsAction
-                                        ? "bg-light-tertiary-container text-light-on-tertiary-container"
-                                        : "bg-success/15 text-success"
+                                    className={`rounded-full px-2.5 py-0.5 font-mono text-mono-xs ${
+                                      supplier.onTime
+                                        ? "bg-success/10 text-success"
+                                        : "bg-warning/15 text-warning"
                                     }`}
                                   >
-                                    {needsAction ? "Confirm EN 361" : "Verified"}
+                                    {supplier.onTime ? "On time" : "Tight cutoff"}
                                   </span>
                                 </td>
                               </tr>
@@ -619,457 +848,260 @@ function WorkspacePage() {
                         </tbody>
                       </table>
                     </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => goToStage(4)}
+                        className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-7 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                      >
+                        <span>Approve</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                {/* STAGE 3: MATCH */}
-                {stage === 2 && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    {plan.quotes.map((supplier, idx) => {
-                      const isRec = idx === plan.recommended;
-                      return (
-                        <div
-                          key={supplier.id}
-                          className={`rounded-lg border p-4 flex flex-col gap-2.5 ${
-                            isRec
-                              ? "border-dark-secondary-container bg-light-surface-container-low"
-                              : "border-light-outline-variant bg-light-background"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <strong className="font-headline text-headline-sm text-light-on-surface">
-                              {supplier.name}
-                            </strong>
-                            {isRec ? (
-                              <span className="rounded-full bg-dark-secondary-container px-2 py-0.5 font-mono text-mono-xs text-dark-on-secondary-container shrink-0">
-                                AI Match
-                              </span>
-                            ) : null}
-                          </div>
-                          <span className="font-mono text-mono-xs text-light-primary">
-                            {supplier.city} · {supplier.lead}d lead · {supplier.rel}% on-time
-                          </span>
-                          <p className="font-body text-body-sm text-light-on-surface-variant">
-                            {supplier.note}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* STAGE 4: COMPARE */}
-                {stage === 3 && (
-                  <div className="overflow-x-auto rounded-lg border border-light-outline-variant">
-                    <table className="w-full text-left font-body text-body-sm">
-                      <thead className="bg-light-surface-container-low font-mono text-mono-xs uppercase text-light-on-surface-variant border-b border-light-outline-variant">
-                        <tr>
-                          <th className="py-2.5 px-3">Supplier</th>
-                          <th className="py-2.5 px-3">Goods</th>
-                          <th className="py-2.5 px-3">Freight & Duties</th>
-                          <th className="py-2.5 px-3">Landed Total</th>
-                          <th className="py-2.5 px-3">Window</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {plan.quotes.map((supplier, idx) => {
-                          const selected = idx === chosenIndex;
-                          const isRec = idx === plan.recommended;
-                          return (
-                            <tr
-                              key={supplier.id}
-                              onClick={() => setPick(idx)}
-                              className={`border-b last:border-0 border-light-outline-variant cursor-pointer transition-colors ${
-                                selected
-                                  ? "bg-light-surface-container font-medium"
-                                  : "hover:bg-light-surface-container-low"
-                              }`}
-                            >
-                              <td className="py-3 px-3">
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`inline-block h-3.5 w-3.5 rounded-full border ${
-                                      selected
-                                        ? "border-dark-secondary-container bg-dark-secondary-container"
-                                        : "border-light-outline"
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{supplier.name}</span>
-                                  {isRec ? (
-                                    <span className="rounded-full bg-light-inverse-surface px-2 py-0.5 font-mono text-mono-xs text-light-inverse-on-surface">
-                                      Recommended
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 font-mono text-mono-xs tabular-nums">
-                                {money(supplier.goods)}
-                              </td>
-                              <td className="py-3 px-3 font-mono text-mono-xs tabular-nums">
-                                {money(supplier.freight + supplier.duties)}
-                              </td>
-                              <td className="py-3 px-3 font-mono text-mono-sm font-semibold tabular-nums">
-                                {money(supplier.total)}
-                              </td>
-                              <td className="py-3 px-3">
-                                <span
-                                  className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-mono-xs ${
-                                    supplier.onTime
-                                      ? "bg-success/15 text-success"
-                                      : "bg-light-tertiary-container text-light-on-tertiary-container"
-                                  }`}
-                                >
-                                  {supplier.onTime ? "On time" : "Tight cutoff"}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {/* STAGE 5: APPROVE */}
+                {/* Stage 4: Approve */}
                 {stage === 4 && (
-                  <div className="flex flex-col gap-3">
-                    <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl bg-light-surface-container-low p-5">
                       <div>
-                        <span className="font-mono text-mono-xs uppercase text-light-on-surface-variant">
-                          Selected vendor
+                        <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                          Selected Vendor
                         </span>
-                        <p className="font-headline text-headline-sm text-light-on-surface">
+                        <h2 className="font-display text-headline-sm text-light-on-surface">
                           {q.name} · {q.city}
-                        </p>
+                        </h2>
                       </div>
                       <div className="text-right">
-                        <span className="font-mono text-mono-xs uppercase text-light-on-surface-variant">
-                          Locked landed total
+                        <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                          Locked Landed Total
                         </span>
-                        <p className="font-display text-headline-lg-mobile text-light-on-surface tabular-nums">
+                        <p className="font-display text-headline-md text-light-on-surface tabular-nums">
                           {money(q.total)}
                         </p>
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto rounded-lg border border-light-outline-variant">
-                      <table className="w-full text-left font-body text-body-sm">
-                        <thead className="bg-light-surface-container-low font-mono text-mono-xs uppercase text-light-on-surface-variant border-b border-light-outline-variant">
-                          <tr>
-                            <th className="py-2 px-3">Line item</th>
-                            <th className="py-2 px-3">Quantity</th>
-                            <th className="py-2 px-3 text-right">Subtotal</th>
+                    <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-light-surface-container-low font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                            <th className="px-4 py-3">Line Item</th>
+                            <th className="px-4 py-3">Quantity</th>
+                            <th className="px-4 py-3 text-right">Subtotal</th>
                           </tr>
                         </thead>
-                        <tbody>
-                          {plan.items.map((item) => (
-                            <tr key={item.name} className="border-b border-light-outline-variant">
-                              <td className="py-2 px-3">{item.name}</td>
-                              <td className="py-2 px-3 font-mono text-mono-xs">
+                        <tbody className="divide-y divide-light-outline-variant font-body text-body-sm">
+                          {plan.items.map((item, idx) => (
+                            <tr key={`${item.name}-${idx}`}>
+                              <td className="px-4 py-3 text-light-on-surface">{item.name}</td>
+                              <td className="px-4 py-3 font-mono text-mono-xs">
                                 {item.qty} {item.unit}
                               </td>
-                              <td className="py-2 px-3 text-right font-mono text-mono-xs tabular-nums">
-                                {money(item.qty * item.price * q.mult)}
+                              <td className="px-4 py-3 font-mono text-mono-xs text-right tabular-nums">
+                                {money(item.price * item.qty * q.mult)}
                               </td>
                             </tr>
                           ))}
-                          <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                            <td className="py-2 px-3">Freight, port handling & customs duties</td>
-                            <td className="py-2 px-3 font-mono text-mono-xs">All-in</td>
-                            <td className="py-2 px-3 text-right font-mono text-mono-xs tabular-nums">
+                          <tr>
+                            <td className="px-4 py-3 text-light-on-surface-variant">
+                              Freight, port handling &amp; customs duties
+                            </td>
+                            <td className="px-4 py-3 font-mono text-mono-xs">All-in</td>
+                            <td className="px-4 py-3 font-mono text-mono-xs text-right tabular-nums">
                               {money(q.freight + q.duties)}
                             </td>
                           </tr>
-                          <tr className="font-semibold bg-light-surface-container-low">
-                            <td className="py-2.5 px-3">Consolidated Purchase Order</td>
-                            <td className="py-2.5 px-3 font-mono text-mono-xs">{q.lead}d lead</td>
-                            <td className="py-2.5 px-3 text-right font-mono text-mono-sm tabular-nums">
+                          <tr className="font-semibold bg-light-surface-container-low/50">
+                            <td className="px-4 py-3 text-light-on-surface">
+                              Consolidated Purchase Order
+                            </td>
+                            <td className="px-4 py-3 font-mono text-mono-xs">{q.lead}d lead</td>
+                            <td className="px-4 py-3 font-mono text-mono-sm text-right tabular-nums">
                               {money(q.total)}
                             </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => goToStage(5)}
+                        className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-7 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                      >
+                        <span>Approve</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                {/* STAGE 6: PAY */}
+                {/* Stage 5: Pay */}
                 {stage === 5 && (
-                  <div className="flex flex-col gap-3.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      One consolidated payment of {money(q.total)} settles supplier, port freight,
+                      and customs.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <button
                         type="button"
                         onClick={() => setPayMethod("escrow")}
-                        className={`rounded-lg border p-4 text-left cursor-pointer transition-colors ${
+                        className={`rounded-xl border p-5 text-left flex flex-col gap-1.5 cursor-pointer transition-colors ${
                           payMethod === "escrow"
-                            ? "border-dark-secondary-container bg-light-surface-container-low"
+                            ? "border-dark-secondary-container bg-dark-secondary-container/8"
                             : "border-light-outline-variant bg-light-background"
                         }`}
                       >
-                        <span className="font-mono text-mono-xs uppercase text-light-primary">
+                        <span className="font-mono text-mono-xs uppercase tracking-wider text-light-primary">
                           Recommended
                         </span>
-                        <p className="font-headline text-headline-sm text-light-on-surface mt-1">
+                        <strong className="font-display text-body-lg text-light-on-surface">
                           Reoship Escrow Settlement
-                        </p>
-                        <p className="font-body text-body-sm text-light-on-surface-variant mt-1">
-                          Funds held securely and auto-split to supplier, carrier & customs on proof
-                          of inspection.
-                        </p>
+                        </strong>
+                        <span className="font-body text-body-sm text-light-on-surface-variant">
+                          Held securely and released after inspection passes.
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setPayMethod("net15")}
-                        className={`rounded-lg border p-4 text-left cursor-pointer transition-colors ${
+                        className={`rounded-xl border p-5 text-left flex flex-col gap-1.5 cursor-pointer transition-colors ${
                           payMethod === "net15"
-                            ? "border-dark-secondary-container bg-light-surface-container-low"
+                            ? "border-dark-secondary-container bg-dark-secondary-container/8"
                             : "border-light-outline-variant bg-light-background"
                         }`}
                       >
-                        <span className="font-mono text-mono-xs uppercase text-light-on-surface-variant">
+                        <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
                           Fleet Account
                         </span>
-                        <p className="font-headline text-headline-sm text-light-on-surface mt-1">
+                        <strong className="font-display text-body-lg text-light-on-surface">
                           Net-15 Consolidated Invoice
-                        </p>
-                        <p className="font-body text-body-sm text-light-on-surface-variant mt-1">
-                          Single monthly fleet statement covering goods, duties, and port launch
-                          fees.
-                        </p>
+                        </strong>
+                        <span className="font-body text-body-sm text-light-on-surface-variant">
+                          Monthly fleet statement covering goods, duties, and launch fees.
+                        </span>
                       </button>
                     </div>
 
-                    <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-3 gap-4 rounded-xl bg-light-surface-container-low p-4">
                       <div>
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                        <span className="font-mono text-mono-xs text-light-on-surface-variant block">
                           Supplier goods
                         </span>
-                        <p className="font-mono text-mono-sm font-semibold tabular-nums">
+                        <strong className="font-mono text-body-md tabular-nums">
                           {money(q.goods)}
-                        </p>
+                        </strong>
                       </div>
                       <div>
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                          Freight & duties
+                        <span className="font-mono text-mono-xs text-light-on-surface-variant block">
+                          Freight &amp; duties
                         </span>
-                        <p className="font-mono text-mono-sm font-semibold tabular-nums">
+                        <strong className="font-mono text-body-md tabular-nums">
                           {money(q.freight + q.duties)}
-                        </p>
+                        </strong>
                       </div>
                       <div>
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                        <span className="font-mono text-mono-xs text-light-on-surface-variant block">
                           Single settlement
                         </span>
-                        <p className="font-mono text-mono-sm font-semibold text-light-primary tabular-nums">
+                        <strong className="font-mono text-body-md text-light-primary tabular-nums">
                           {money(q.total)}
-                        </p>
+                        </strong>
                       </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handlePaymentApprove}
+                        className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-7 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                      >
+                        <span>Approve</span>
+                      </button>
                     </div>
                   </div>
                 )}
-
-                {/* STAGE 7: INSPECT */}
-                {stage === 6 && (
-                  <div className="flex flex-col gap-2.5">
-                    {INSPECTION_CHECKS.map((check) => {
-                      const passed = Boolean(checkedItems[check.id]);
-                      return (
-                        <button
-                          key={check.id}
-                          type="button"
-                          onClick={() =>
-                            setCheckedItems((prev) => ({
-                              ...prev,
-                              [check.id]: !prev[check.id],
-                            }))
-                          }
-                          className={`rounded-lg border p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
-                            passed
-                              ? "border-success/40 bg-success/5"
-                              : "border-light-outline-variant bg-light-background hover:bg-light-surface-container-low"
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-2.5 font-body text-body-md text-light-on-surface">
-                            <CheckCircle2
-                              className={`w-4 h-4 shrink-0 ${
-                                passed ? "text-success" : "text-light-outline"
-                              }`}
-                              aria-hidden="true"
-                            />
-                            {check.label}
-                          </span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 font-mono text-mono-xs shrink-0 ${
-                              passed
-                                ? "bg-success/15 text-success"
-                                : "bg-light-surface-container text-light-on-surface-variant"
-                            }`}
-                          >
-                            {passed ? "Passed" : "Click to verify"}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* STAGE 8: SHIP */}
-                {stage === 7 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 flex flex-col gap-1">
-                      <span className="font-mono text-mono-xs uppercase text-light-on-surface-variant">
-                        Corridor & Vessel
-                      </span>
-                      <span className="font-headline text-headline-sm text-light-on-surface">
-                        {q.city} → {req.port} ({req.vessel})
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant">
-                        {units} units loaded · Tamper-evident seals applied
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 flex flex-col gap-1">
-                      <span className="font-mono text-mono-xs uppercase text-light-on-surface-variant">
-                        Customs & Port Drayage
-                      </span>
-                      <span className="font-headline text-headline-sm text-success">
-                        Pre-cleared · Gate slot locked
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant">
-                        e-BL & HS certificates filed automatically
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* STAGE 9: TRACK */}
-                {stage === 8 && (
-                  <div className="flex flex-col gap-3">
-                    <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 flex flex-col gap-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-mono-xs uppercase text-light-primary">
-                          Live route · {req.port} Terminal
-                        </span>
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                          ETA {req.eta}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {TRACK_MILESTONES.map((m, idx) => {
-                          const reached = idx <= trackIndex;
-                          return (
-                            <div
-                              key={m.id}
-                              className={`rounded-lg border p-3 flex items-start gap-2.5 ${
-                                reached
-                                  ? "border-dark-secondary-container bg-light-background"
-                                  : "border-light-outline-variant bg-light-background/60 opacity-70"
-                              }`}
-                            >
-                              <CheckCircle2
-                                className={`w-4 h-4 mt-0.5 shrink-0 ${
-                                  reached ? "text-dark-secondary-container" : "text-light-outline"
-                                }`}
-                                aria-hidden="true"
-                              />
-                              <div className="flex flex-col">
-                                <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                                  {m.time}
-                                </span>
-                                <span className="font-body text-body-sm font-medium text-light-on-surface">
-                                  {m.label}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* STAGE 10: DELIVERED */}
-                {stage === 9 && (
-                  <div className="rounded-xl border border-success/40 bg-success/5 p-5 flex flex-col gap-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <CheckCircle2 className="w-6 h-6 text-success" aria-hidden="true" />
-                        <div>
-                          <h3 className="font-headline text-headline-sm text-light-on-surface">
-                            Delivered on time to {req.vessel}
-                          </h3>
-                          <p className="font-body text-body-sm text-light-on-surface-variant">
-                            Signed at {req.port} · Three-way match & inventory reconciled
-                          </p>
-                        </div>
-                      </div>
-                      <span className="rounded-full bg-light-inverse-surface px-3 py-1 font-mono text-mono-xs text-light-inverse-on-surface">
-                        {money(q.total)} settled
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="rounded-lg border border-light-outline-variant bg-light-background p-3">
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                          Supplier
-                        </span>
-                        <p className="font-label text-label-lg text-light-on-surface">{q.name}</p>
-                      </div>
-                      <div className="rounded-lg border border-light-outline-variant bg-light-background p-3">
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                          Lines delivered
-                        </span>
-                        <p className="font-label text-label-lg text-light-on-surface">
-                          {n} of {n} ({units} units)
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-light-outline-variant bg-light-background p-3">
-                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
-                          Manual portals chased
-                        </span>
-                        <p className="font-label text-label-lg text-success">0 chases</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Stage Footer Navigation Controls */}
-                <div className="pt-3 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    disabled={stage === 0}
-                    onClick={() => setStage((s) => Math.max(0, s - 1))}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant px-4 py-2 font-label text-label-lg text-light-on-surface disabled:opacity-40 hover:bg-light-surface-container-low cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                    Previous stage
-                  </button>
-
-                  {stage < STAGES.length - 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => advanceStage(stage)}
-                      className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-5 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      <span>{current.suggestions[0]?.label ?? "Continue"}</span>
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={resetPrototype}
-                      className="inline-flex items-center gap-2 rounded-full bg-light-inverse-surface px-5 py-2.5 font-label text-label-lg text-light-inverse-on-surface hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                      <span>Start another request</span>
-                    </button>
-                  )}
-                </div>
               </div>
             </div>
-          </div>
-        </section>
+
+            {/* Right-Side Vertical Chain of Custody Navigation (Green annotation + Image 2) */}
+            <aside className="lg:col-span-4 rounded-2xl border border-light-outline-variant bg-light-background p-6 shadow-sm flex flex-col gap-5 lg:sticky lg:top-24">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
+                  ONE CHAIN OF CUSTODY
+                </span>
+                <span className="rounded-full border border-light-outline-variant px-2.5 py-0.5 font-mono text-mono-xs text-light-on-surface-variant">
+                  Demo
+                </span>
+              </div>
+
+              <ol className="relative flex flex-col gap-5 pl-6">
+                <span
+                  className="absolute left-[7px] top-2 bottom-2 w-px bg-light-outline-variant"
+                  aria-hidden="true"
+                />
+                {PRE_PAY_STEPS.map((step) => {
+                  const isCurrent = step.id === stage;
+                  const isDone = step.id < stage || step.id <= maxReached;
+                  return (
+                    <li key={step.id} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => goToStage(step.id)}
+                        className="w-full flex flex-col items-start gap-0.5 text-left cursor-pointer"
+                      >
+                        <span
+                          className={`absolute -left-6 top-1.5 h-3.5 w-3.5 rounded-full border-2 transition-colors ${
+                            isCurrent
+                              ? "border-dark-secondary-container bg-dark-secondary-container ring-4 ring-dark-secondary-container/20"
+                              : isDone
+                                ? "border-success bg-success"
+                                : "border-light-outline bg-light-background"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span
+                          className={`font-label text-label-lg ${
+                            isCurrent
+                              ? "text-light-on-surface font-semibold"
+                              : "text-light-on-surface-variant"
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                        <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                          {step.detail}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+                <li className="relative">
+                  <div className="flex flex-col items-start gap-0.5 opacity-60">
+                    <span
+                      className="absolute -left-6 top-1.5 h-3.5 w-3.5 rounded-full border-2 border-light-outline bg-light-background"
+                      aria-hidden="true"
+                    />
+                    <span className="font-label text-label-lg text-light-on-surface-variant">
+                      Live Tracking
+                    </span>
+                    <span className="font-mono text-mono-xs text-light-on-surface-variant">
+                      inspect → ship → delivered
+                    </span>
+                  </div>
+                </li>
+              </ol>
+
+              <div className="pt-4 border-t border-light-outline-variant flex items-center justify-between font-mono text-mono-xs text-light-on-surface-variant">
+                <span>no handoffs you have to manage</span>
+              </div>
+            </aside>
+          </section>
+        )}
       </main>
 
       <SiteFooter />
