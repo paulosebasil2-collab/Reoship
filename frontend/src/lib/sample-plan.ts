@@ -36,7 +36,7 @@ export type SupplierQuote = {
 export const REQUEST_PRESETS: Record<RequestSourceMode, PlanRequest> = {
   text: {
     vessel: "MV Ocean Crest",
-    port: "Mumbai, India",
+    port: "Rotterdam",
     eta: "2026-12-22",
     delivery: "2026-12-22",
     sourceMode: "text",
