@@ -164,20 +164,15 @@
   }
 
   body {
-    background-color: var(--color-background);
+    background-color: #eef6fc;
     background-image:
-      radial-gradient(color-mix(in oklab, var(--ocean) 11%, transparent) 1px, transparent 1px),
+      radial-gradient(color-mix(in oklab, var(--ocean) 10%, transparent) 1px, transparent 1px),
       radial-gradient(
         ellipse 85% 48% at 50% 0%,
-        color-mix(in oklab, var(--aqua) 9%, transparent),
+        color-mix(in oklab, var(--aqua) 13%, transparent),
         transparent 72%
       ),
-      linear-gradient(
-        180deg,
-        oklch(1 0 0) 0%,
-        color-mix(in oklab, var(--foam) 52%, oklch(1 0 0)) 52%,
-        color-mix(in oklab, var(--aqua) 8%, var(--foam)) 100%
-      );
+      linear-gradient(180deg, #f3f9ff 0%, #eaf4fc 52%, #e3f3f6 100%);
     background-size:
       22px 22px,
       100% 100%,

@@ -107,7 +107,7 @@ const SUPPLIERS = [
   {
     id: "harbor-gale",
     name: "Harbor & Gale Marine",
-    city: "Singapore, SG",
+    city: "Busan, South Korea",
     mult: 1.0,
     lead: 2,
     rel: 98,
@@ -116,7 +116,7 @@ const SUPPLIERS = [
   {
     id: "meridian",
     name: "Meridian Marine Supply",
-    city: "Rotterdam, NL",
+    city: "Rotterdam, Netherlands",
     mult: 0.93,
     lead: 6,
     rel: 94,
@@ -125,7 +125,7 @@ const SUPPLIERS = [
   {
     id: "pacific",
     name: "Pacific Chandlers",
-    city: "Busan, KR",
+    city: "Yokohama, Japan",
     mult: 1.07,
     lead: 3,
     rel: 91,

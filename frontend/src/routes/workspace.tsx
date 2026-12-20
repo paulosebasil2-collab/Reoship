@@ -102,6 +102,31 @@ const CUSTODY_MILESTONES = [
   },
 ] as const;
 
+const PORT_DIRECTORY: Record<string, { label: string; x: number; y: number }> = {
+  singapore: { label: "Singapore, Singapore", x: 632, y: 186 },
+  rotterdam: { label: "Rotterdam, Netherlands", x: 412, y: 92 },
+  busan: { label: "Busan, South Korea", x: 686, y: 118 },
+  yokohama: { label: "Yokohama, Japan", x: 712, y: 116 },
+  mumbai: { label: "Mumbai, India", x: 562, y: 156 },
+  dubai: { label: "Dubai, UAE", x: 512, y: 142 },
+  shanghai: { label: "Shanghai, China", x: 668, y: 126 },
+  hamburg: { label: "Hamburg, Germany", x: 422, y: 88 },
+  antwerp: { label: "Antwerp, Belgium", x: 408, y: 95 },
+  houston: { label: "Houston, USA", x: 188, y: 132 },
+};
+
+function resolvePortGeo(rawPort: string, fallbackX: number, fallbackY: number) {
+  const clean = rawPort.trim();
+  const key = clean.split(",")[0]?.trim().toLowerCase() ?? "";
+  const match = PORT_DIRECTORY[key];
+  if (match) return match;
+  return {
+    label: clean.includes(",") ? clean : `${clean}, International Port`,
+    x: fallbackX,
+    y: fallbackY,
+  };
+}
+
 const inputClass =
   "w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 font-body text-body-sm text-light-on-surface focus:border-dark-secondary-container focus:bg-light-background focus:outline-none";
 
@@ -120,7 +145,6 @@ function WorkspacePage() {
 
   // Post-payment unified Chain of Custody tracking state (clearly simulated)
   const [milestoneIdx, setMilestoneIdx] = useState(0);
-  const [autoTrack, setAutoTrack] = useState(true);
   const [toastText, setToastText] = useState("");
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({
     qty: true,
@@ -142,7 +166,7 @@ function WorkspacePage() {
   const n = plan.items.length;
 
   useEffect(() => {
-    if (view !== "tracking" || !autoTrack) return;
+    if (view !== "tracking") return;
     if (milestoneIdx >= CUSTODY_MILESTONES.length - 1) return;
 
     const timer = window.setTimeout(() => {
@@ -156,7 +180,7 @@ function WorkspacePage() {
       });
     }, 2800);
     return () => window.clearTimeout(timer);
-  }, [view, autoTrack, milestoneIdx]);
+  }, [view, milestoneIdx]);
 
   function applyPreset(mode: RequestSourceMode) {
     const preset = REQUEST_PRESETS[mode];
@@ -196,7 +220,6 @@ function WorkspacePage() {
   function handlePaymentApprove() {
     setView("tracking");
     setMilestoneIdx(0);
-    setAutoTrack(true);
     setToastText(`Inspection: ${CUSTODY_MILESTONES[0].detail}`);
   }
 
@@ -211,7 +234,6 @@ function WorkspacePage() {
     setPick(null);
     setPayMethod("escrow");
     setMilestoneIdx(0);
-    setAutoTrack(true);
     setToastText("");
     setCheckedItems({ qty: true, spec: true, cert: true, seal: true });
   }
@@ -219,6 +241,16 @@ function WorkspacePage() {
   const activeMilestone = CUSTODY_MILESTONES[milestoneIdx] ?? CUSTODY_MILESTONES[0];
   const shipPercent = activeMilestone.progress * 100;
   const allChecksPassed = INSPECTION_CHECKS.every((c) => checkedItems[c.id]);
+
+  const originGeo = resolvePortGeo(q.city, 412, 92);
+  const destGeo = resolvePortGeo(req.port, 632, 186);
+  const ctrlX = (originGeo.x + destGeo.x) / 2;
+  const ctrlY = Math.min(originGeo.y, destGeo.y) - 48;
+  const t = activeMilestone.progress;
+  const shipX =
+    (1 - t) * (1 - t) * originGeo.x + 2 * (1 - t) * t * ctrlX + t * t * destGeo.x;
+  const shipY =
+    (1 - t) * (1 - t) * originGeo.y + 2 * (1 - t) * t * ctrlY + t * t * destGeo.y;
 
   return (
     <div className="min-h-screen flex flex-col stitch-scope text-light-on-surface">
@@ -230,40 +262,22 @@ function WorkspacePage() {
           <section className="max-w-7xl mx-auto px-4 sm:px-page-margin py-8 sm:py-10 flex flex-col gap-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-3 py-0.5 font-mono text-mono-xs text-success">
-                    <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-                    your date · locked
-                  </span>
-                  <span className="rounded-full border border-light-outline-variant bg-light-surface-container-low px-3 py-0.5 font-mono text-mono-xs text-light-on-surface-variant">
-                    Simulated demo tracking
-                  </span>
-                </div>
                 <h1 className="font-display text-headline-lg-mobile md:text-headline-lg text-light-on-surface">
-                  {q.city} → {req.port}
+                  {originGeo.label} → {destGeo.label}
                 </h1>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
                   {q.name} · {req.vessel} · Target arrival {req.delivery}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setAutoTrack((a) => !a)}
-                  className="rounded-full border border-light-outline-variant bg-light-background px-4 py-2 font-mono text-mono-xs text-light-primary hover:bg-light-surface-container-low cursor-pointer"
-                >
-                  {autoTrack ? "Pause demo" : "Resume demo"}
-                </button>
-                <button
-                  type="button"
-                  onClick={resetAll}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-background px-4 py-2 font-mono text-mono-xs text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  New request
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={resetAll}
+                className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-background px-4 py-2 font-mono text-mono-xs text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                New request
+              </button>
             </div>
 
             {toastText ? (
@@ -292,20 +306,31 @@ function WorkspacePage() {
                     </span>
                   </div>
 
-                  <div className="relative rounded-xl border border-light-outline-variant bg-light-surface-container-low/60 px-4 py-8 overflow-hidden">
+                  <div className="relative rounded-xl border border-light-outline-variant bg-[#eef7fc] overflow-hidden">
                     <svg
-                      viewBox="0 0 800 180"
+                      viewBox="0 0 800 280"
                       className="w-full h-auto block"
                       role="img"
-                      aria-label={`Shipment route from ${q.city} to ${req.port}`}
+                      aria-label={`Shipment route map from ${originGeo.label} to ${destGeo.label}`}
                     >
                       <defs>
                         <linearGradient
-                          id="custody-route-grad"
+                          id="custody-ocean-bg"
                           x1="0"
                           y1="0"
                           x2="800"
-                          y2="0"
+                          y2="280"
+                          gradientUnits="userSpaceOnUse"
+                        >
+                          <stop offset="0%" stopColor="#f2f8fd" />
+                          <stop offset="100%" stopColor="#e3f3f7" />
+                        </linearGradient>
+                        <linearGradient
+                          id="custody-route-grad"
+                          x1={originGeo.x}
+                          y1={originGeo.y}
+                          x2={destGeo.x}
+                          y2={destGeo.y}
                           gradientUnits="userSpaceOnUse"
                         >
                           <stop offset="0%" stopColor="var(--ocean)" />
@@ -313,41 +338,66 @@ function WorkspacePage() {
                         </linearGradient>
                       </defs>
 
-                      {/* Subtle nautical latitude curves */}
-                      <path
-                        d="M0 45 Q200 25 400 45 T800 45"
-                        stroke="rgba(18,96,166,0.08)"
-                        strokeWidth="1"
-                        fill="none"
-                      />
-                      <path
-                        d="M0 95 Q200 115 400 95 T800 95"
-                        stroke="rgba(42,168,194,0.09)"
-                        strokeWidth="1"
-                        fill="none"
-                      />
-                      <path
-                        d="M0 145 Q200 125 400 145 T800 145"
-                        stroke="rgba(18,96,166,0.07)"
-                        strokeWidth="1"
-                        fill="none"
-                      />
+                      <rect width="800" height="280" fill="url(#custody-ocean-bg)" />
 
-                      {/* Base dashed route */}
+                      {/* Subtle coordinate grid */}
+                      {[56, 112, 168, 224].map((y) => (
+                        <line
+                          key={`lat-${y}`}
+                          x1="0"
+                          y1={y}
+                          x2="800"
+                          y2={y}
+                          stroke="rgba(18,96,166,0.07)"
+                          strokeWidth="1"
+                        />
+                      ))}
+                      {[100, 200, 300, 400, 500, 600, 700].map((x) => (
+                        <line
+                          key={`lon-${x}`}
+                          x1={x}
+                          y1="0"
+                          x2={x}
+                          y2="280"
+                          stroke="rgba(18,96,166,0.07)"
+                          strokeWidth="1"
+                        />
+                      ))}
+
+                      {/* Minimal stylized world continents */}
+                      <g fill="#d6e7f6" stroke="#b5d0ea" strokeWidth="1.2" strokeLinejoin="round">
+                        {/* North America */}
+                        <path d="M88 52 L196 44 L232 76 L204 128 L168 148 L138 134 L106 108 Z" />
+                        {/* South America */}
+                        <path d="M214 156 L264 166 L278 206 L246 254 L222 246 L208 194 Z" />
+                        {/* Europe */}
+                        <path d="M382 54 L448 48 L470 82 L442 104 L394 106 L376 84 Z" />
+                        {/* Africa */}
+                        <path d="M386 116 L456 114 L492 146 L468 214 L434 232 L404 190 L376 148 Z" />
+                        {/* Asia */}
+                        <path d="M464 52 L646 44 L718 76 L706 130 L648 164 L574 162 L512 146 L472 106 Z" />
+                        {/* SE Asia / Indonesia & Japan */}
+                        <path d="M624 176 L656 178 L666 196 L628 194 Z" />
+                        <path d="M706 96 L722 102 L716 126 L702 120 Z" />
+                        {/* Australia */}
+                        <path d="M642 208 L718 204 L732 238 L684 254 L644 238 Z" />
+                      </g>
+
+                      {/* Base dashed shipping lane */}
                       <path
-                        d="M 60 110 C 210 38, 360 142, 520 82 C 620 44, 680 96, 740 76"
-                        stroke="rgba(15,31,51,0.16)"
-                        strokeWidth="3"
-                        strokeDasharray="6 6"
+                        d={`M ${originGeo.x} ${originGeo.y} Q ${ctrlX} ${ctrlY} ${destGeo.x} ${destGeo.y}`}
+                        stroke="rgba(15,31,51,0.2)"
+                        strokeWidth="2.5"
+                        strokeDasharray="5 5"
                         strokeLinecap="round"
                         fill="none"
                       />
 
-                      {/* Animated gradient route progress */}
+                      {/* Animated gradient shipping route */}
                       <path
-                        d="M 60 110 C 210 38, 360 142, 520 82 C 620 44, 680 96, 740 76"
+                        d={`M ${originGeo.x} ${originGeo.y} Q ${ctrlX} ${ctrlY} ${destGeo.x} ${destGeo.y}`}
                         stroke="url(#custody-route-grad)"
-                        strokeWidth="4"
+                        strokeWidth="3.5"
                         strokeLinecap="round"
                         fill="none"
                         pathLength={100}
@@ -358,54 +408,58 @@ function WorkspacePage() {
                         }}
                       />
 
-                      {/* Origin port node */}
+                      {/* Origin port marker */}
                       <circle
-                        cx="60"
-                        cy="110"
-                        r="8"
+                        cx={originGeo.x}
+                        cy={originGeo.y}
+                        r="6.5"
                         fill="#ffffff"
                         stroke="var(--ocean)"
                         strokeWidth="3"
                       />
                       <text
-                        x="60"
-                        y="140"
+                        x={originGeo.x}
+                        y={originGeo.y + 22}
                         textAnchor="middle"
                         className="fill-light-on-surface font-mono"
-                        fontSize="13"
+                        fontSize="11"
+                        fontWeight="600"
                       >
-                        {q.city}
+                        {originGeo.label}
                       </text>
 
-                      {/* Destination port node */}
+                      {/* Destination port marker */}
                       <circle
-                        cx="740"
-                        cy="76"
-                        r="8"
+                        cx={destGeo.x}
+                        cy={destGeo.y}
+                        r="6.5"
                         fill="#ffffff"
                         stroke="var(--aqua)"
                         strokeWidth="3"
                       />
                       <text
-                        x="740"
-                        y="106"
+                        x={destGeo.x}
+                        y={destGeo.y + 22}
                         textAnchor="middle"
                         className="fill-light-on-surface font-mono"
-                        fontSize="13"
+                        fontSize="11"
+                        fontWeight="600"
                       >
-                        {req.port}
+                        {destGeo.label}
                       </text>
                     </svg>
 
-                    {/* Animated ship marker */}
+                    {/* Animated ship marker riding along the exact Bezier route */}
                     <div
-                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container shadow-lg border-2 border-light-background"
+                      className="absolute -translate-y-1/2 -translate-x-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container shadow-lg border-2 border-light-background"
                       style={{
-                        left: `${8 + activeMilestone.progress * 84}%`,
-                        transition: "left 650ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        left: `${(shipX / 800) * 100}%`,
+                        top: `${(shipY / 280) * 100}%`,
+                        transition:
+                          "left 650ms cubic-bezier(0.22, 1, 0.36, 1), top 650ms cubic-bezier(0.22, 1, 0.36, 1)",
                       }}
                     >
-                      <Ship className="w-5 h-5" aria-hidden="true" />
+                      <Ship className="w-4 h-4" aria-hidden="true" />
                     </div>
                   </div>
 
@@ -494,7 +548,6 @@ function WorkspacePage() {
                           type="button"
                           onClick={() => {
                             setMilestoneIdx(idx);
-                            setAutoTrack(false);
                             setToastText(`${m.title}: ${m.detail}`);
                           }}
                           className="w-full flex items-start justify-between gap-3 text-left cursor-pointer"
