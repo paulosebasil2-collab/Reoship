@@ -1,15 +1,6 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  ArrowUp,
-  Bell,
-  Check,
-  CheckCircle2,
-  Paperclip,
-  RotateCcw,
-  Ship,
-} from "lucide-react";
+import { ArrowRight, Bell, Check, CheckCircle2, RotateCcw, Ship } from "lucide-react";
 
 import { SiteFooter, SiteHeader } from "@/components/reoship-site";
 import {
@@ -121,7 +112,6 @@ function WorkspacePage() {
 
   const [draft, setDraft] = useState<PlanRequest>(defaultRequest);
   const [req, setReq] = useState<PlanRequest>(defaultRequest);
-  const [attachedFile, setAttachedFile] = useState<string | null>(null);
   const [requestSent, setRequestSent] = useState(false);
 
   const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
@@ -176,13 +166,6 @@ function WorkspacePage() {
     setRequestSent(false);
   }
 
-  function handleFileAttach(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setAttachedFile(file.name);
-    setDraft((prev) => ({ ...prev, sourceMode: "bom" }));
-  }
-
   function goToStage(next: PrePayStage) {
     setStage(next);
     setMaxReached((prev) => Math.max(prev, next));
@@ -192,6 +175,10 @@ function WorkspacePage() {
     event.preventDefault();
     setReq(draft);
     setPick(null);
+    if (requestSent) {
+      goToStage(1);
+      return;
+    }
     setRequestSent(true);
     setMaxReached((prev) => Math.max(prev, 1));
   }
@@ -219,7 +206,6 @@ function WorkspacePage() {
     setMaxReached(0);
     setDraft(defaultRequest);
     setReq(defaultRequest);
-    setAttachedFile(null);
     setRequestSent(false);
     setSelectedSupplierIds([]);
     setPick(null);
@@ -285,7 +271,10 @@ function WorkspacePage() {
                 role="status"
                 className="inline-flex items-center gap-2 self-start rounded-full border border-dark-secondary-container/30 bg-light-background px-4 py-2 font-body text-body-sm text-light-on-surface shadow-sm"
               >
-                <Bell className="w-4 h-4 text-dark-secondary-container shrink-0" aria-hidden="true" />
+                <Bell
+                  className="w-4 h-4 text-dark-secondary-container shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{toastText}</span>
               </div>
             ) : null}
@@ -311,16 +300,38 @@ function WorkspacePage() {
                       aria-label={`Shipment route from ${q.city} to ${req.port}`}
                     >
                       <defs>
-                        <linearGradient id="custody-route-grad" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
+                        <linearGradient
+                          id="custody-route-grad"
+                          x1="0"
+                          y1="0"
+                          x2="800"
+                          y2="0"
+                          gradientUnits="userSpaceOnUse"
+                        >
                           <stop offset="0%" stopColor="var(--ocean)" />
                           <stop offset="100%" stopColor="var(--aqua)" />
                         </linearGradient>
                       </defs>
 
                       {/* Subtle nautical latitude curves */}
-                      <path d="M0 45 Q200 25 400 45 T800 45" stroke="rgba(18,96,166,0.08)" strokeWidth="1" fill="none" />
-                      <path d="M0 95 Q200 115 400 95 T800 95" stroke="rgba(42,168,194,0.09)" strokeWidth="1" fill="none" />
-                      <path d="M0 145 Q200 125 400 145 T800 145" stroke="rgba(18,96,166,0.07)" strokeWidth="1" fill="none" />
+                      <path
+                        d="M0 45 Q200 25 400 45 T800 45"
+                        stroke="rgba(18,96,166,0.08)"
+                        strokeWidth="1"
+                        fill="none"
+                      />
+                      <path
+                        d="M0 95 Q200 115 400 95 T800 95"
+                        stroke="rgba(42,168,194,0.09)"
+                        strokeWidth="1"
+                        fill="none"
+                      />
+                      <path
+                        d="M0 145 Q200 125 400 145 T800 145"
+                        stroke="rgba(18,96,166,0.07)"
+                        strokeWidth="1"
+                        fill="none"
+                      />
 
                       {/* Base dashed route */}
                       <path
@@ -342,18 +353,46 @@ function WorkspacePage() {
                         pathLength={100}
                         strokeDasharray="100"
                         strokeDashoffset={100 - shipPercent}
-                        style={{ transition: "stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                        style={{
+                          transition: "stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        }}
                       />
 
                       {/* Origin port node */}
-                      <circle cx="60" cy="110" r="8" fill="#ffffff" stroke="var(--ocean)" strokeWidth="3" />
-                      <text x="60" y="140" textAnchor="middle" className="fill-light-on-surface font-mono" fontSize="13">
+                      <circle
+                        cx="60"
+                        cy="110"
+                        r="8"
+                        fill="#ffffff"
+                        stroke="var(--ocean)"
+                        strokeWidth="3"
+                      />
+                      <text
+                        x="60"
+                        y="140"
+                        textAnchor="middle"
+                        className="fill-light-on-surface font-mono"
+                        fontSize="13"
+                      >
                         {q.city}
                       </text>
 
                       {/* Destination port node */}
-                      <circle cx="740" cy="76" r="8" fill="#ffffff" stroke="var(--aqua)" strokeWidth="3" />
-                      <text x="740" y="106" textAnchor="middle" className="fill-light-on-surface font-mono" fontSize="13">
+                      <circle
+                        cx="740"
+                        cy="76"
+                        r="8"
+                        fill="#ffffff"
+                        stroke="var(--aqua)"
+                        strokeWidth="3"
+                      />
+                      <text
+                        x="740"
+                        y="106"
+                        textAnchor="middle"
+                        className="fill-light-on-surface font-mono"
+                        fontSize="13"
+                      >
                         {req.port}
                       </text>
                     </svg>
@@ -501,13 +540,13 @@ function WorkspacePage() {
           </section>
         ) : (
           /* ================= PRE-PAYMENT WORKFLOW (REQUEST -> PAY) ================= */
-          <section className="max-w-7xl mx-auto px-4 sm:px-page-margin py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <section className="max-w-7xl mx-auto px-4 sm:px-page-margin py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             {/* Wide Main Stage Area (Blue annotation) */}
-            <div className="lg:col-span-8">
-              <div className="rounded-2xl border border-light-outline-variant bg-light-background shadow-sm overflow-hidden">
+            <div className="lg:col-span-8 flex">
+              <div className="w-full flex flex-col rounded-2xl border border-light-outline-variant bg-light-background shadow-sm overflow-hidden">
                 {/* Stage 0: Waybill-inspired Conversational Order Desk */}
                 {stage === 0 && (
-                  <form onSubmit={handleRequestSubmit} className="flex flex-col">
+                  <form onSubmit={handleRequestSubmit} className="flex-1 flex flex-col">
                     <div className="flex items-center justify-between border-b border-light-outline-variant px-6 py-4">
                       <span className="inline-flex items-center gap-2 font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
                         <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
@@ -518,7 +557,7 @@ function WorkspacePage() {
                       </span>
                     </div>
 
-                    <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between gap-6">
                       <p className="text-center font-mono text-mono-xs text-light-on-surface-variant">
                         Your team · new request
                       </p>
@@ -592,12 +631,6 @@ function WorkspacePage() {
                             <p className="font-body text-body-sm text-light-on-surface whitespace-pre-line">
                               {req.items}
                             </p>
-                            {attachedFile ? (
-                              <span className="inline-flex items-center gap-1.5 self-start rounded-md border border-light-outline-variant bg-light-background px-2.5 py-1 font-mono text-mono-xs text-light-on-surface-variant">
-                                <Paperclip className="w-3 h-3" aria-hidden="true" />
-                                {attachedFile}
-                              </span>
-                            ) : null}
                           </div>
                           <div className="mr-auto flex flex-col gap-1">
                             <div className="rounded-2xl rounded-tl-sm border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 font-body text-body-sm text-light-on-surface">
@@ -607,33 +640,11 @@ function WorkspacePage() {
                               reoship · just now
                             </span>
                           </div>
-                          <div className="pt-2 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => goToStage(1)}
-                              className="inline-flex items-center gap-2 rounded-full bg-dark-secondary-container px-6 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
-                            >
-                              <span>Continue to Verify</span>
-                              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </div>
                         </div>
                       ) : null}
 
                       {/* Composer Box */}
-                      <div className="flex items-end gap-2.5 rounded-2xl border border-light-outline-variant bg-light-background p-3 shadow-xs">
-                        <label
-                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary hover:border-light-primary cursor-pointer"
-                          title="Attach BOM file"
-                        >
-                          <Paperclip className="w-4 h-4" aria-hidden="true" />
-                          <input
-                            type="file"
-                            accept=".csv,.xlsx,.pdf,.txt"
-                            className="sr-only"
-                            onChange={handleFileAttach}
-                          />
-                        </label>
+                      <div className="flex items-end gap-3 rounded-2xl border border-light-outline-variant bg-light-background p-3 pl-4 shadow-xs">
                         <textarea
                           rows={3}
                           value={draft.items}
@@ -643,10 +654,9 @@ function WorkspacePage() {
                         />
                         <button
                           type="submit"
-                          aria-label="Send request"
-                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dark-secondary-container text-dark-on-secondary-container hover:opacity-90 cursor-pointer"
+                          className="inline-flex items-center justify-center rounded-full bg-dark-secondary-container px-5 py-2.5 font-label text-label-lg text-dark-on-secondary-container hover:opacity-90 cursor-pointer shrink-0 whitespace-nowrap"
                         >
-                          <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                          {requestSent ? "Verify" : "Request"}
                         </button>
                       </div>
                     </div>
@@ -802,21 +812,23 @@ function WorkspacePage() {
                                 key={supplier.id}
                                 onClick={() => setPick(fullIndex)}
                                 className={`cursor-pointer transition-colors ${
-                                  active ? "bg-dark-secondary-container/8" : "hover:bg-light-surface-container-low/60"
+                                  active
+                                    ? "bg-dark-secondary-container/8"
+                                    : "hover:bg-light-surface-container-low/60"
                                 }`}
                               >
                                 <td className="px-4 py-3 font-medium text-light-on-surface">
                                   <span className="inline-flex items-center gap-2.5">
                                     <span
-                                      className={`h-3.5 w-3.5 rounded-full border ${
+                                      className={`h-3.5 w-3.5 shrink-0 rounded-full border ${
                                         active
                                           ? "border-dark-secondary-container bg-dark-secondary-container"
                                           : "border-light-outline"
                                       }`}
                                     />
-                                    {supplier.name}
+                                    <span className="whitespace-nowrap">{supplier.name}</span>
                                     {supplier.id === rec.id ? (
-                                      <span className="rounded-full bg-light-inverse-surface px-2 py-0.5 font-mono text-mono-xs text-light-inverse-on-surface">
+                                      <span className="rounded-full bg-light-inverse-surface px-2.5 py-0.5 font-mono text-mono-xs text-light-inverse-on-surface whitespace-nowrap shrink-0">
                                         Best fit
                                       </span>
                                     ) : null}
@@ -833,7 +845,7 @@ function WorkspacePage() {
                                 </td>
                                 <td className="px-4 py-3">
                                   <span
-                                    className={`rounded-full px-2.5 py-0.5 font-mono text-mono-xs ${
+                                    className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-mono-xs whitespace-nowrap ${
                                       supplier.onTime
                                         ? "bg-success/10 text-success"
                                         : "bg-warning/15 text-warning"
@@ -1029,7 +1041,7 @@ function WorkspacePage() {
             </div>
 
             {/* Right-Side Vertical Chain of Custody Navigation (Green annotation + Image 2) */}
-            <aside className="lg:col-span-4 rounded-2xl border border-light-outline-variant bg-light-background p-6 shadow-sm flex flex-col gap-5 lg:sticky lg:top-24">
+            <aside className="lg:col-span-4 rounded-2xl border border-light-outline-variant bg-light-background p-6 shadow-sm flex flex-col justify-between gap-5 h-full">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-mono-xs uppercase tracking-wider text-light-on-surface-variant">
                   ONE CHAIN OF CUSTODY

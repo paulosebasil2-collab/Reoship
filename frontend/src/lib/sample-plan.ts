@@ -36,7 +36,7 @@ export type SupplierQuote = {
 export const REQUEST_PRESETS: Record<RequestSourceMode, PlanRequest> = {
   text: {
     vessel: "MV Ocean Crest",
-    port: "Singapore",
+    port: "Mumbai, India",
     eta: "2026-12-22",
     delivery: "2026-12-22",
     sourceMode: "text",
@@ -107,16 +107,16 @@ const SUPPLIERS = [
   {
     id: "harbor-gale",
     name: "Harbor & Gale Marine",
-    city: "Singapore",
+    city: "Singapore, SG",
     mult: 1.0,
     lead: 2,
     rel: 98,
-    note: "In-port bonded stock · direct barge launch",
+    note: "Bonded export stock · direct air-sea corridor",
   },
   {
     id: "meridian",
     name: "Meridian Marine Supply",
-    city: "Rotterdam",
+    city: "Rotterdam, NL",
     mult: 0.93,
     lead: 6,
     rel: 94,
@@ -125,7 +125,7 @@ const SUPPLIERS = [
   {
     id: "pacific",
     name: "Pacific Chandlers",
-    city: "Busan",
+    city: "Busan, KR",
     mult: 1.07,
     lead: 3,
     rel: 91,
