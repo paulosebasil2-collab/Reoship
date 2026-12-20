@@ -11,10 +11,13 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 const devApiTarget = process.env["VITE_DEV_API_URL"] || "http://localhost:8000";
 
+// Build target. Vercel (default) keeps the existing behaviour. On Cloudflare Workers Builds set the
+// build variable DEPLOY_TARGET=cloudflare to use the Cloudflare Worker output instead.
+const deployTarget = process.env["DEPLOY_TARGET"];
+
 export default defineConfig({
-  nitro: {
-    preset: "vercel",
-  },
+  // Cloudflare: leave the preset unset so the shared config's Cloudflare Worker default applies.
+  ...(deployTarget === "cloudflare" ? {} : { nitro: { preset: "vercel" } }),
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
