@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { geoGraticule, geoNaturalEarth1, geoPath } from "d3-geo";
+import { geoEquirectangular, geoGraticule, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import type { FeatureCollection, GeoJsonProperties, Geometry } from "geojson";
 import worldData from "world-atlas/countries-110m.json";
@@ -228,8 +228,32 @@ function findMaritimeWaypoints(originKey: string, destKey: string): [number, num
   return pathKeys.map((k) => MARITIME_NODES[k]!);
 }
 
-const WIDTH = 880;
-const HEIGHT = 410;
+const WIDTH = 900;
+const HEIGHT = 480;
+
+function catmullRomToSvgPath(points: Array<[number, number]>, tension = 0.45): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0]![0]} ${points[0]![1]}`;
+  if (points.length === 2) {
+    return `M ${points[0]![0]} ${points[0]![1]} L ${points[1]![0]} ${points[1]![1]}`;
+  }
+
+  let d = `M ${points[0]![0].toFixed(2)} ${points[0]![1].toFixed(2)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)]!;
+    const p1 = points[i]!;
+    const p2 = points[i + 1]!;
+    const p3 = points[Math.min(points.length - 1, i + 2)]!;
+
+    const cp1x = p1[0] + ((p2[0] - p0[0]) / 6) * tension * 2;
+    const cp1y = p1[1] + ((p2[1] - p0[1]) / 6) * tension * 2;
+    const cp2x = p2[0] - ((p3[0] - p1[0]) / 6) * tension * 2;
+    const cp2y = p2[1] - ((p3[1] - p1[1]) / 6) * tension * 2;
+
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`;
+  }
+  return d;
+}
 
 export function MaritimeRouteMap({
   origin,
@@ -244,7 +268,7 @@ export function MaritimeRouteMap({
   const [shipPos, setShipPos] = useState<{ x: number; y: number; angle: number } | null>(null);
   const animatedProgressRef = useRef(progress);
 
-  const { countryPaths, graticulePath, spherePath, routePathD, originPt, destPt } = useMemo(() => {
+  const { countryPaths, graticulePath, routePathD, originPt, destPt } = useMemo(() => {
     const topo = worldData as unknown as Parameters<typeof feature>[0] & {
       objects: { countries: Parameters<typeof feature>[1] };
     };
@@ -254,27 +278,22 @@ export function MaritimeRouteMap({
     >;
     const filtered: FeatureCollection<Geometry, GeoJsonProperties> = {
       type: "FeatureCollection",
-      features: geo.features.filter((f) => String(f.id) !== "010"), // Exclude Antarctica for cleaner maritime framing
+      features: geo.features.filter((f) => String(f.id) !== "010"), // Exclude Antarctica for flat maritime framing
     };
 
-    const projection = geoNaturalEarth1().fitExtent(
+    const projection = geoEquirectangular().fitExtent(
       [
-        [14, 14],
-        [WIDTH - 14, HEIGHT - 14],
+        [0, 12],
+        [WIDTH, HEIGHT - 12],
       ],
       filtered,
     );
     const pathGen = geoPath(projection);
 
     const waypoints = findMaritimeWaypoints(origin.key, destination.key);
-    const routeFeature = {
-      type: "Feature" as const,
-      properties: {},
-      geometry: {
-        type: "LineString" as const,
-        coordinates: waypoints,
-      },
-    };
+    const projectedWaypoints = waypoints
+      .map((wp) => projection(wp))
+      .filter((pt): pt is [number, number] => Boolean(pt));
 
     return {
       countryPaths: filtered.features.map((f, idx) => ({
@@ -282,8 +301,7 @@ export function MaritimeRouteMap({
         d: pathGen(f) ?? "",
       })),
       graticulePath: pathGen(geoGraticule().step([15, 15])()) ?? "",
-      spherePath: pathGen({ type: "Sphere" }) ?? "",
-      routePathD: pathGen(routeFeature) ?? "",
+      routePathD: catmullRomToSvgPath(projectedWaypoints),
       originPt: projection(origin.coords) ?? [200, 150],
       destPt: projection(destination.coords) ?? [600, 220],
     };
@@ -328,10 +346,6 @@ export function MaritimeRouteMap({
 
   return (
     <div className="relative rounded-xl border border-light-outline-variant bg-[#ebf5fc] overflow-hidden">
-      <div className="absolute top-3 right-3 z-10 rounded-full border border-light-outline-variant bg-light-background/90 backdrop-blur-xs px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
-        DEMO · Illustrative sea route
-      </div>
-
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="w-full h-auto block"
@@ -357,14 +371,14 @@ export function MaritimeRouteMap({
           </linearGradient>
         </defs>
 
-        {/* Ocean sphere */}
-        <path d={spherePath} fill="url(#reoship-ocean)" stroke="rgba(18, 96, 166, 0.14)" strokeWidth="1" />
+        {/* Flat 2D ocean chart canvas */}
+        <rect width={WIDTH} height={HEIGHT} fill="url(#reoship-ocean)" />
 
         {/* 15-degree Latitude/Longitude nautical chart graticule */}
-        <path d={graticulePath} fill="none" stroke="rgba(18, 96, 166, 0.085)" strokeWidth="0.75" />
+        <path d={graticulePath} fill="none" stroke="rgba(18, 96, 166, 0.09)" strokeWidth="0.75" />
 
         {/* Natural Earth 110m countries */}
-        <g fill="#ffffff" stroke="#b9cfe6" strokeWidth="0.65" strokeLinejoin="round">
+        <g fill="#ffffff" stroke="#b6cde4" strokeWidth="0.7" strokeLinejoin="round">
           {countryPaths.map((c) => (
             <path key={c.id} d={c.d} />
           ))}
@@ -376,7 +390,7 @@ export function MaritimeRouteMap({
           d={routePathD}
           fill="none"
           stroke="rgba(15, 31, 51, 0.22)"
-          strokeWidth="2"
+          strokeWidth="2.2"
           strokeDasharray="4 4"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -387,7 +401,7 @@ export function MaritimeRouteMap({
           d={routePathD}
           fill="none"
           stroke="url(#reoship-sea-route)"
-          strokeWidth="3"
+          strokeWidth="3.2"
           strokeLinecap="round"
           strokeLinejoin="round"
           pathLength={100}
@@ -398,49 +412,49 @@ export function MaritimeRouteMap({
 
         {/* Origin port marker */}
         <g transform={`translate(${originPt[0]}, ${originPt[1]})`}>
-          <circle r="5.5" fill="#ffffff" stroke="var(--ocean)" strokeWidth="2.5" />
+          <circle r="6" fill="#ffffff" stroke="var(--ocean)" strokeWidth="2.5" />
           <rect
-            x="-46"
+            x="-60"
             y="10"
-            width="92"
-            height="18"
-            rx="9"
-            fill="rgba(255,255,255,0.92)"
-            stroke="rgba(18,96,166,0.2)"
+            width="120"
+            height="19"
+            rx="9.5"
+            fill="rgba(255,255,255,0.94)"
+            stroke="rgba(18,96,166,0.22)"
             strokeWidth="0.8"
           />
           <text
-            y="22"
+            y="22.5"
             textAnchor="middle"
             className="fill-light-on-surface font-mono"
             fontSize="9.5"
             fontWeight="600"
           >
-            {origin.shortLabel}
+            {origin.label}
           </text>
         </g>
 
         {/* Destination port marker */}
         <g transform={`translate(${destPt[0]}, ${destPt[1]})`}>
-          <circle r="5.5" fill="#ffffff" stroke="var(--aqua)" strokeWidth="2.5" />
+          <circle r="6" fill="#ffffff" stroke="var(--aqua)" strokeWidth="2.5" />
           <rect
-            x="-48"
-            y="10"
-            width="96"
-            height="18"
-            rx="9"
-            fill="rgba(255,255,255,0.92)"
+            x="-66"
+            y="-29"
+            width="132"
+            height="19"
+            rx="9.5"
+            fill="rgba(255,255,255,0.94)"
             stroke="rgba(42,168,194,0.25)"
             strokeWidth="0.8"
           />
           <text
-            y="22"
+            y="-16.5"
             textAnchor="middle"
             className="fill-light-on-surface font-mono"
             fontSize="9.5"
             fontWeight="600"
           >
-            {destination.shortLabel}
+            {destination.label}
           </text>
         </g>
 
